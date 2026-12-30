@@ -19,7 +19,7 @@ SITE = Path(__file__).resolve().parent
 sys.path.insert(0, str(SITE.parent))
 import gitgardener as gg  # noqa: E402
 
-KINDS = ("rebase", "merge", "forward", "keep", "unkeep", "worktrees")
+KINDS = ("rebase", "merge", "forward", "sync", "keep", "unkeep", "worktrees")
 
 
 def wait(dashboard: gg.Dashboard) -> dict:

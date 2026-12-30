@@ -1059,6 +1059,140 @@ class GardenTest(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertFalse(self.exists("risky"))
 
+    # sync
+
+    def colleague(self, name, file, text="theirs", *git):
+        """Somebody else pushes a commit to a branch, from another clone."""
+        other = self.tmp / "other"
+        if not other.exists():
+            self.git("clone", "-q", str(self.origin), str(other), cwd=self.tmp)
+        self.git("fetch", "-q", cwd=other)
+        self.git("switch", "-q", "-C", name, f"origin/{name}", cwd=other)
+        (other / file).write_text(text)
+        self.git("add", ".", cwd=other)
+        self.git("commit", "-qm", f"colleague: {file}", *git, cwd=other)
+        self.git("push", "-q", "--force", "origin", name, cwd=other)
+        return self.git("rev-parse", "HEAD", cwd=other)
+
+    def commit_on(self, name, file, text="mine"):
+        self.git("switch", "-q", name)
+        (self.repo / file).write_text(text)
+        self.git("add", ".")
+        self.git("commit", "-qm", f"mine: {file}")
+        self.git("switch", "-q", "main")
+        return self.git("rev-parse", name)
+
+    def test_sync_merges_both_sides_and_never_pushes(self):
+        self.branch("both")
+        self.branch("late")
+        theirs, late = self.colleague("both", "their-file"), self.colleague("late", "new-file")
+        mine = self.commit_on("both", "my-file")
+        server = self.everything()[1]
+        code, out = self.run_cli("sync", "--yes")
+        self.assertEqual(code, 0, out)
+        for sha in (mine, theirs):
+            self.git("merge-base", "--is-ancestor", sha, "both")
+        self.assertEqual(self.git("rev-parse", "late"), late)
+        self.assertEqual(self.everything()[1], server)
+        self.assertEqual((self.git("status", "--porcelain"), self.git("worktree", "list").count("\n")), ("", 0))
+        self.assertIn("git push origin both\n", out)
+        self.assertNotIn("git push origin late", out)
+        entry = self.last_session()
+        self.assertEqual((entry["kind"], entry["verification"]["result"]), ("sync", "confirmed"))
+        undo = next(a["restore"] for a in entry["actions"] if a["branch"] == "both")
+        subprocess.run(undo, shell=True, cwd=self.repo, check=True, capture_output=True)
+        self.assertEqual(self.git("rev-parse", "both"), mine)
+
+    def test_sync_of_the_open_branch_needs_a_clean_folder(self):
+        theirs = self.colleague("main", "their-file")
+        self.commit("my-file")
+        (self.repo / "base").write_text("unsaved")
+        mine = self.git("rev-parse", "main")
+        code, out = self.run_cli("sync", "main", "--yes")
+        self.assertEqual(code, 1)
+        self.assertIn("uncommitted changes", out)
+        self.assertEqual((self.git("rev-parse", "main"), (self.repo / "base").read_text()), (mine, "unsaved"))
+        self.git("restore", "base")
+        self.assertEqual(self.run_cli("sync", "main", "--yes")[0], 0)
+        self.git("merge-base", "--is-ancestor", theirs, "main")
+        self.assertEqual((self.repo / "their-file").read_text(), "theirs")
+
+    def test_main_that_left_its_remote_copy_is_noticed(self):
+        self.colleague("main", "their-file")
+        self.assertIn("behind-upstream", self.scan()["main"].states)
+        self.commit("my-file")
+        garden = self.garden()
+        main = next(b for b in garden.branches if b.label == "main")
+        self.assertIn("diverged", main.states)
+        self.assertEqual((main.recommendation, main.health), ("keep", 0.5))
+        self.assertIn("diverged", [s["id"] for s in gg.suggestions(garden)])
+        self.git("switch", "-qc", "topic", "origin/main")                     # tracks main, but is no copy of it
+        self.assertFalse({"diverged", "behind-upstream"} & set(self.scan()["topic"].states))
+
+    def test_sync_asks_first_and_stops_at_conflicts(self):
+        for name in ("clash", "fine"):
+            self.branch(name)
+            self.colleague(name, "shared")
+        self.commit_on("clash", "shared")
+        self.commit_on("fine", "other")
+        self.git("fetch", "-q")
+        before, objects = self.everything(), self.git("count-objects", "-v")
+        for args, answers in ((["--dry-run", "--yes"], None), ([], None), ([], ["n"]), ([], [""])):
+            out = self.run_cli("sync", *args, answers=answers)[1]
+            self.assertIn("Both sides changed shared differently", out)
+            self.assertEqual((self.everything(), self.git("count-objects", "-v")), (before, objects))
+        code, out = self.run_cli("sync", answers=["y"])
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.scan()["clash"].upstream_behind, 1)
+        self.assertEqual(self.scan()["fine"].upstream_behind, 0)
+        self.assertEqual(self.run_cli("sync", "clash", "--yes")[0], 1)
+
+    def test_sync_does_not_bring_back_rewritten_commits(self):
+        for name in ("amended", "forced", "copied"):
+            self.branch(name)
+        self.git("switch", "-q", "amended")
+        (self.repo / "amended-0").write_text("better")
+        self.git("commit", "-qa", "--amend", "-m", "better")
+        self.git("switch", "-q", "main")
+        self.git("fetch", "-q")
+        self.colleague("forced", "forced-0", "better", "--amend")
+        self.git("switch", "-q", "copied")                                    # the same change under another id, and no reflog
+        self.git("commit", "-q", "--amend", "-m", "reworded")
+        self.git("switch", "-q", "main")
+        (self.repo / ".git/logs/refs/heads/copied").unlink()
+        before = self.git("for-each-ref", "refs/heads")
+        code, out = self.run_cli("sync", "--yes")
+        self.assertEqual(code, 1, out)
+        for text in ("You rewrote it here", "origin/forced was rewritten by a force-push", "same changes under different commit ids"):
+            self.assertIn(text, out)
+        self.assertEqual(self.git("for-each-ref", "refs/heads"), before)
+        garden = self.garden()
+        plan = gg.plan_action(gg.Git(str(self.repo)), garden, "sync", next(b for b in garden.branches if b.label == "amended"))
+        self.assertNotIn("git merge", " ".join(plan["commands"]))
+        push = next(line for line in out.splitlines() if "You rewrote it here" in line).split("run: ")[1]
+        late = self.colleague("amended", "surprise")                          # the printed push must not delete newer work
+        self.assertNotEqual(subprocess.run(push, shell=True, cwd=self.repo, capture_output=True).returncode, 0)
+        self.assertEqual(self.git("rev-parse", "amended", cwd=self.origin), late)
+
+    def test_sync_leaves_a_branch_that_is_being_rebased(self):
+        self.branch("busy", commits=2)
+        self.colleague("busy", "their-file")
+        self.git("switch", "-q", "busy")
+        mine = self.git("rev-parse", "busy")
+        with mock.patch.dict(os.environ, GIT_SEQUENCE_EDITOR="sed -i 1s/pick/edit/"):
+            subprocess.run(["git", "rebase", "-qi", "HEAD~1"], cwd=self.repo, capture_output=True, check=True)
+        code, out = self.run_cli("sync", "busy", "--yes")
+        self.assertEqual(code, 1)
+        self.assertIn("busy is being rebased now", out)
+        self.assertEqual(self.git("rev-parse", "busy"), mine)
+
+    def test_sync_with_nothing_to_do_or_a_wrong_name(self):
+        self.branch("feature")
+        self.assertIn("Nothing to sync", self.run_cli("sync", "--yes")[1])
+        self.assertEqual(self.run_cli("sync", "nope", "--yes")[0], 2)
+        with self.assertRaisesRegex(gg.GardenerError, "nothing that is missing"):
+            self.act("sync", "feature")
+
     def test_tree_why_and_check(self):
         self.branch("done", days=40)
         self.merge("done")

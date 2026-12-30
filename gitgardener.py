@@ -659,7 +659,8 @@ def scan(git: Git, *, bases=(), protect=(), stale_days=None, dead_days=None, fet
     def inspect(b: Branch, comparer: Comparer) -> None:
         """Collect the facts about one branch; `judge` draws the conclusions."""
         log = [] if b.remote else read_reflog(git, b.name)
-        if b.upstream_name in base_names:       # `git switch -c x origin/main` tracks main, not its own copy
+        # `git switch -c x origin/main` tracks main, which is not a copy of x.
+        if b.upstream_name in base_names and b.upstream_name != b.name:
             b.upstream_remote = b.upstream_name = ""
             b.upstream_ahead = b.upstream_behind = 0
         if b.remote == pr_remote or (not b.remote and b.upstream_remote in ("", ".", pr_remote)):
@@ -1103,7 +1104,7 @@ def suggestions(garden: Garden) -> list[dict]:
                 "Aborting drops the conflicts you already resolved.", level="urgent")
     group("diverged", having("diverged", keep_protected=True), "has diverged from its remote copy", "have diverged from their remote copies",
           "Both copies have commits that the other lacks, so a plain push or pull fails.",
-          "Pull and merge, or rebase onto the remote copy.", "Both copies hold all the work.",
+          "Run garden sync, or choose Sync on the branch. It merges both copies, or says why that would be wrong.", "The local copy holds all the work, ready to push.",
           "Force-pushing instead would delete the commits that exist only on the remote.", level="urgent")
     group("conflicts", having("conflicts", "pr-conflicts"), "conflicts with its base", "conflict with their base",
           "They cannot be merged as they are, and conflicts grow with time.",
@@ -1359,10 +1360,10 @@ def print_why(garden: Garden, wanted: str) -> None:
         for name, value in facts:
             print(f"   {name + ':':<22} {value}")
     lead = next((b for b in limb.copies if not b.remote), limb.copies[0])
-    if limb.status == "protected":
-        return
     label, base = shlex.quote(lead.label), shlex.quote(lead.base)
-    steps = [f"See its commits:  git log --oneline {base}..{label}"] if lead.ahead else []
+    steps = [f"See its commits:  git log --oneline {base}..{label}"] if lead.ahead and not lead.protected else []
+    if {"diverged", "behind-upstream"} & set(lead.states):
+        steps.append(f"Sync both copies: garden sync {label}")
     if limb.advice != "keep":
         steps.append(f"Delete it:        garden clean {label}" + (f" --approve {label}" if lead.risks else ""))
     if steps:
@@ -1944,6 +1945,78 @@ def find_worktree(git: Git, name: str) -> str:
     return matches[0] if len(matches) == 1 else ""
 
 
+def merge_conflicts(git: Git, ours: str, theirs: str) -> list[str]:
+    """The files that would conflict in a merge. Only reads: the trial result goes to a temporary folder."""
+    with tempfile.TemporaryDirectory(prefix="git-gardener-") as scratch:
+        aside = git.with_env(GIT_OBJECT_DIRECTORY=scratch, GIT_ALTERNATE_OBJECT_DIRECTORIES=str(git.common_dir / "objects"))
+        proc = aside.run("merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", ours, theirs, check=False)
+    if proc.returncode not in (0, 1):
+        raise GardenerError(f"The merge could not be tried: {last_line(proc.stderr)}")
+    return sorted(set(proc.stdout.split("\0")[1:]) - {""}) if proc.returncode else []
+
+
+def rewritten_side(git: Git, b: Branch, up: str) -> str:
+    """Which copy of a diverged branch was rewritten, by a rebase, an amend or a reset: 'here', 'remote', 'one' when
+    only the contents show it, or ''. Merging such copies would bring back commits that somebody removed."""
+    def only(new: str, old: str) -> set[str]:
+        return set(git.out("rev-list", f"{old}..{new}").splitlines())
+
+    def seen(ref: str) -> set[str]:
+        return set(git.out("log", "--walk-reflogs", "--format=%H", ref, "--", check=False).splitlines())
+
+    def changes(new: str, old: str) -> set[str]:
+        return {mark for _, mark in patches(git, "log", "-p", "--no-merges", LOG_FORMAT, *DIFF, f"{old}..{new}") if mark}
+
+    if only(up, b.sha) & seen(b.ref):
+        return "here"                                     # this copy once held what only the remote has now
+    if only(b.sha, up) & seen(f"refs/remotes/{b.upstream_remote}/{b.upstream_name}"):
+        return "remote"
+    mine, theirs = changes(b.sha, up), changes(up, b.sha)
+    return "one" if mine and theirs and (mine <= theirs or theirs <= mine) else ""
+
+
+def push_target(b: Branch) -> str:
+    """The remote and branch names for a `git push` of a local branch to its own remote copy."""
+    return shlex.join([b.upstream_remote, b.name if b.name == b.upstream_name else f"{b.name}:{b.upstream_name}"])
+
+
+def plan_sync(git: Git, b: Branch) -> tuple[list[str], str, str, str]:
+    """How to bring a local branch and its remote copy together: (commands, effect, risk, blocked)."""
+    if b.remote or not b.upstream_name or b.gone:
+        return [], "", "", "Only a local branch with a copy on a remote can be synced."
+    label, name = f"{b.upstream_remote}/{b.upstream_name}", shlex.quote(b.name)
+    up = git.sha(f"refs/remotes/{label}")
+    commands = [f"git switch {name}", f"git merge {shlex.quote(label)}"]
+    if not up or not b.upstream_behind:
+        return commands, "", "", "The remote has nothing that is missing here."
+    if not b.upstream_ahead:
+        return (commands, f"Moves the local copy forward by {plural(b.upstream_behind, 'commit')}.",
+                "None. Fast-forward never drops commits.", "")
+    effect = (f"Merges {plural(b.upstream_behind, 'commit')} from {label} with your {plural(b.upstream_ahead, 'commit')}. "
+              "Nothing is pushed.")
+    risk = "Low. Both sides are kept, but check that the combined result works."
+    side = rewritten_side(git, b, up)
+    if side:                                              # do not offer a merge that would do harm
+        commands = [f"git log --oneline --left-right {name}...{shlex.quote(label)}"]
+        effect = f"Your copy and {label} both have commits that the other lacks. The command lists them."
+        risk = "A merge would bring back commits that were removed on purpose."
+    if side == "here":
+        known = f"--force-with-lease={shlex.quote(b.upstream_name)}:{up}"
+        blocked = (f"You rewrote it here, by a rebase, amend or reset, and {label} still has older commits. A merge would bring them "
+                   f"back. If the remote has nothing that you need, run: git push {known} {push_target(b)}")
+    elif side == "remote":
+        blocked = (f"{label} was rewritten by a force-push, and your copy still has older commits. A merge would bring them back. "
+                   f"Keep a backup with: git branch {shlex.quote('backup/' + b.name)} {name}   "
+                   f"Then take over the new version by hand.")
+    elif side:
+        blocked = ("Both copies have the same changes under different commit ids, so one of them was rebased. A merge would "
+                   "double those commits. Decide by hand which copy to keep.")
+    else:
+        files = merge_conflicts(git, b.sha, up)
+        blocked = f"Both sides changed {listing(files)} differently. Merge it by hand: {' && '.join(commands)}" if files else ""
+    return commands, effect, risk, blocked
+
+
 def plan_action(git: Git, garden: Garden, kind: str, b: Branch | None, extra: dict | None = None) -> dict:
     """Say what an action would do. `blocked` explains why it cannot run now."""
     extra = extra or {}
@@ -1999,6 +2072,9 @@ def plan_action(git: Git, garden: Garden, kind: str, b: Branch | None, extra: di
         return plan(f"Fast-forward {b.name}", [f"git merge --ff-only {shlex.quote(up)}"],
                     f"Moves the local copy forward by {plural(b.upstream_behind, 'commit')}.", "None. Fast-forward never drops commits.",
                     "" if "behind-upstream" in b.states else "Its remote copy has nothing newer, or both copies have new commits.")
+    if kind == "sync":
+        commands, effect, risk, blocked = plan_sync(git, b)
+        return plan(f"Sync {b.name} with its remote copy", commands, effect, risk, blocked)
     if kind == "rebase":
         blocked = ("Only a local copy can be rebased." if b.remote else
                    f"It is {b.protected}. Rebase it yourself in its folder." if b.protected else
@@ -2127,7 +2203,11 @@ def run_action(git: Git, garden: Garden, kind: str, b: Branch | None, extra: dic
         git.run("config", "--local", "--add", "gardener.protect", b.name)
     elif kind == "unkeep":
         git.run("config", "--local", "--fixed-value", "--unset-all", "gardener.protect", b.name)
-    elif kind == "forward":
+    elif kind == "sync" and b.upstream_ahead:
+        label = f"{b.upstream_remote}/{b.upstream_name}"
+        undo = merge_into(git, b, git.sha(f"refs/remotes/{label}"), f"Merge remote-tracking branch '{label}' into {b.name}")
+        expect = {b.ref: git.sha(b.ref)}
+    elif kind in ("forward", "sync"):
         target = git.sha(f"refs/remotes/{b.upstream_remote}/{b.upstream_name}")
         undo = move_branch(git, b.name, b.sha, target, ["merge", "--ff-only", target], "merge: fast-forward")
         expect = {b.ref: target}
@@ -2149,19 +2229,30 @@ def run_action(git: Git, garden: Garden, kind: str, b: Branch | None, extra: dic
         into = next(x for x in garden.branches if not x.remote and x.name == b.facts["base"].name)
         if git.sha(into.ref) != into.sha:
             raise GardenerError(f"{into.name} changed since the scan. Scan again.")
-        message = f"Merge branch '{b.name}' into {into.name}"
-        steps = ["merge", "--no-ff", "--no-edit", "-m", message, b.sha]
-        if open_folder(git, into.ref):
-            undo = move_branch(git, into.name, into.sha, None, steps, message)
-        else:
-            with spare_worktree(git, into.sha) as tree:
-                done = tree.run(*NO_HOOKS, *steps, check=False)
-                if done.returncode:
-                    raise GardenerError(f"The merge did not work, so nothing changed: {last_line(done.stderr or done.stdout)}")
-                git.run("update-ref", "-m", message, into.ref, tree.sha("HEAD"), into.sha)
-            undo = f"git branch -f {shlex.quote(into.name)} {into.sha}"
+        undo = merge_into(git, into, b.sha, f"Merge branch '{b.name}' into {into.name}")
         expect = {into.ref: git.sha(into.ref)}
     return {"title": plan["title"], "commands": plan["commands"], "undo": undo, "expect": expect}
+
+
+def merge_into(git: Git, into: Branch, sha: str, message: str) -> str:
+    """Merge a commit into a local branch and return the command that undoes it."""
+    steps = ["merge", "--no-ff", "--no-edit", "-m", message, sha]
+    if open_folder(git, into.ref):
+        return move_branch(git, into.name, into.sha, None, steps, message)
+    refuse_if_busy(git, into.name)
+    with spare_worktree(git, into.sha) as tree:
+        done = tree.run(*NO_HOOKS, *steps, check=False)
+        if done.returncode:
+            raise GardenerError(f"The merge did not work, so nothing changed: {last_line(done.stderr or done.stdout)}")
+        git.run("update-ref", "-m", message, into.ref, tree.sha("HEAD"), into.sha)
+    return f"git branch -f {shlex.quote(into.name)} {into.sha}"
+
+
+def refuse_if_busy(git: Git, name: str) -> None:
+    """A branch in the middle of a rebase looks closed, but moving it would break that rebase."""
+    why = branches_in_use(git).get(f"refs/heads/{name}", "")
+    if why.startswith("being"):
+        raise GardenerError(f"{name} is {why}. Finish or abort that first.")
 
 
 def last_line(text: str) -> str:
@@ -2173,6 +2264,7 @@ def move_branch(git: Git, name: str, old: str, new: str | None, steps: list[str]
     """Move a local branch: in its own folder when it is open there, otherwise only the reference."""
     folder = open_folder(git, f"refs/heads/{name}")
     if not folder:
+        refuse_if_busy(git, name)
         git.run("update-ref", "-m", note, f"refs/heads/{name}", new, old)
         return f"git branch -f {shlex.quote(name)} {old}"
     tree = Git(folder)
@@ -2195,6 +2287,64 @@ def spare_worktree(git: Git, sha: str):
             yield Git(place)
         finally:
             git.run("worktree", "remove", "--force", place, check=False)
+
+
+def sync(git: Git, args, options: dict) -> int:
+    """Bring local branches and their remote copies together. Never pushes, and stops at anything doubtful."""
+    garden = scan(git, **options)
+    print_warnings(garden)
+    local = {b.name: b for b in garden.branches if not b.remote}
+    unknown = [n for n in args.branches if n not in local]
+    if unknown:
+        raise GardenerError(f"There is no local branch named {listing(unknown)}.")
+    apart = [b for b in ([local[n] for n in dict.fromkeys(args.branches)] or local.values())
+             if {"diverged", "behind-upstream"} & set(b.states) and (args.branches or b.status != "merged")]
+    if not apart:
+        print("Nothing to sync: no local branch is missing commits from its remote copy.")
+        return 0
+    plans = [(b, plan_action(git, garden, "sync", b)) for b in apart]
+    ready, waiting = [(b, p) for b, p in plans if not p["blocked"]], [(b, p) for b, p in plans if p["blocked"]]
+    width = name_width(apart)
+    print(paint("\n🔍 Dry run: nothing has been changed", "1"))
+    for title, group, text in (("Can be synced", ready, "effect"), ("Needs you", waiting, "blocked")):
+        if group:
+            print(f"\n  {title}:")
+            for b, p in group:
+                print(f"    {'🌱' if text == 'effect' else '⚠ '} {b.name.ljust(width)}  {p[text]}")
+    if args.dry_run or not ready:
+        return 1 if waiting and not ready else 0
+    if not args.yes:
+        if not sys.stdin.isatty():
+            print("\nNothing was changed. Add --yes to sync the branches listed first.")
+            return 0
+        if input(f"\nSync {plural(len(ready), 'branch')} on this computer? [y/N]: ").strip().lower() not in ("y", "yes"):
+            print("Nothing was changed.")
+            return 0
+
+    session, expect, done = begin_session(git, "sync", garden), {}, []
+    print()
+    for b, p in ready:
+        action = {"branch": b.name, "sha": b.sha, "command": "; ".join(p["commands"]), "outcome": "failed", "detail": "", "restore": None}
+        try:
+            result = run_action(git, garden, "sync", b)
+            action.update(outcome="done", restore=result["undo"])
+            expect.update(result["expect"])
+            done.append(b)
+            print(f"  🌱 {b.name} is in sync")
+        except GardenerError as error:
+            action["detail"] = str(error)
+            print(f"  ❌ {b.name}: {error}")
+        session["actions"].append(action)
+        save_session(git, session)
+    check = finish_session(git, session, garden, [], scan(git, **options), expect)
+    print_check(check)
+    share = [b for b in done if b.upstream_ahead]
+    if share:
+        print("\nNothing was pushed. When the result works, share it:")
+        for b in share:
+            print(f"   git push {push_target(b)}")
+    print(f"To go back, see: garden history {session['id']}")
+    return 1 if len(done) < len(ready) or check["result"] == "failed" else 0
 
 
 # ----------------------------------------------------------------------- reports
@@ -2760,6 +2910,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--approve", action="append", default=[], metavar="BRANCH",
                    help="allow deleting this branch despite unmerged or unpushed work (repeatable)")
     p.add_argument("--report", metavar="FILE", help="where to save the cleanup report (.md, .html, .json or .csv)")
+    p = commands.add_parser("sync", parents=[common], help="merge local branches with newer commits from their remote copies")
+    p.add_argument("branches", nargs="*", help="local branches to sync (default: every one that needs it)")
+    p.add_argument("--dry-run", action="store_true", help="show the plan and stop")
+    p.add_argument("--yes", action="store_true", help="skip the question")
     p = commands.add_parser("undo", parents=[common], help="bring back the branches of a cleanup")
     p.add_argument("id", nargs="?", help="the cleanup, as listed by history (default: the latest)")
     p.add_argument("--dry-run", action="store_true", help="show what would come back and stop")
@@ -2796,8 +2950,8 @@ def main(argv=None) -> int:
                        fetch=not args.no_fetch, use_prs=not args.no_pr)
         if args.command == "dashboard" and not args.save:
             return serve_dashboard(git, options, args.port, not args.no_open)
-        if args.command == "undo":
-            return undo(git, args, options)
+        if args.command in ("undo", "sync"):
+            return (undo if args.command == "undo" else sync)(git, args, options)
         garden = scan(git, **options)
         if args.command == "check":
             return check_health(garden, args.min_health)

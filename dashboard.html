@@ -365,6 +365,7 @@ function details(limb) {
       tool(has("unmerged") || limb.status === "protected", "Compare", () => compare(any)),
       tool(free && local?.conflict_files.length, "Resolve conflicts", () => resolve(local)),
       tool(local?.states.includes("behind-upstream"), "Fast-forward", () => planned("forward", local)),
+      tool(local?.states.includes("diverged"), "Sync", () => planned("sync", local)),
       tool(free && local?.states.includes("needs-rebase") && !local.conflict_files.length, "Rebase", () => planned("rebase", local)),
       tool(free && has("unmerged") && !any.conflict_files.length, "Merge", () => planned("merge", any)),
       tool(free && local, "Rename", () => askName("rename", local)), tool(true, "New branch", () => askName("create", any)),
@@ -516,7 +517,7 @@ function repoPage() {
 }
 
 const RESULT = { confirmed: "✅ Confirmed", unsure: "❔ Partly confirmed", failed: "❌ Problems found", unfinished: "❔ Not verified" };
-const KINDS = { cleanup: "Cleanup", undo: "Undo", rebase: "Rebase", merge: "Merge", forward: "Fast-forward", keep: "Always keep", unkeep: "Stop protecting", create: "New branch", rename: "Rename", tag: "Tag deleted", worktree: "Worktree removed", worktrees: "Leftover worktrees removed", resolve: "Conflicts resolved" };
+const KINDS = { cleanup: "Cleanup", undo: "Undo", sync: "Sync", rebase: "Rebase", merge: "Merge", forward: "Fast-forward", keep: "Always keep", unkeep: "Stop protecting", create: "New branch", rename: "Rename", tag: "Tag deleted", worktree: "Worktree removed", worktrees: "Leftover worktrees removed", resolve: "Conflicts resolved" };
 
 async function loadHistory() {
   try { app.history = await call("/api/history"); } catch (error) { app.history = { error: error.message }; }

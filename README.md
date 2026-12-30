@@ -50,6 +50,7 @@ If you already have another tool called `garden` (garden.io has one), use a diff
 | `garden scan` | Lists every branch by condition, with its age and risks |
 | `garden why BRANCH` | Explains the advice for one branch |
 | `garden clean` | Lets you choose, shows a dry run, asks, deletes, then checks the result |
+| `garden sync` | Merges local branches with newer commits from their remote copies |
 | `garden undo` | Brings back what the latest cleanup deleted |
 | `garden history` | Lists earlier changes, with their commands and undo commands |
 | `garden check` | Fails when the health is too low, for scripts and CI |
@@ -125,7 +126,7 @@ Git's own `git cherry` ignores whitespace, so it can call Python code merged whe
 
 ### Sections
 
-- **Branches**: details, compare, prune, fast-forward, rebase, merge, resolve conflicts, rename, new branch, and Always keep.
+- **Branches**: details, compare, prune, sync, fast-forward, rebase, merge, resolve conflicts, rename, new branch, and Always keep.
 - **Advice**: what is wrong, why it matters, what to do, the risk, and the commands. Fixed rules decide this, not an AI model, so the same repository always gets the same advice.
 - **Repository**: uncommitted and unpushed work, size, large files, worktrees, tags, setup problems, settings, and reports as HTML, JSON or CSV. Print the HTML report to get a PDF.
 - **History**: every change with the state before it, the commands, the checks and the undo commands.
@@ -154,6 +155,25 @@ garden clean old-idea --approve old-idea      # allow one unmerged branch
 ```
 
 `garden undo` shows what would come back and asks first. It asks separately before it pushes branches back to a remote, because that affects everyone. It never replaces a branch that has the same name now, and it scans again to confirm the result. To undo an older cleanup, add its id from `garden history`.
+
+## Diverged branches
+
+A branch has diverged when your copy and the remote copy both have commits that the other lacks. A plain push then fails, and a force-push would delete the remote's commits.
+
+```bash
+garden sync               # every branch that needs it: plan, confirm, merge
+garden sync feature/x     # only this one
+garden sync --dry-run     # show the plan and stop
+```
+
+| What it finds | What it does |
+|---|---|
+| Only the remote has new commits | Fast-forwards your copy |
+| Both sides have new commits | Merges the remote's commits into your copy |
+| Both changed the same lines | Changes nothing, and names the files to merge by hand |
+| One copy was rebased, amended or force-pushed | Changes nothing, and says how to continue. A merge would bring removed commits back |
+
+It never pushes. It scans again to confirm the result, then shows the push command. `garden history` has the command that takes a sync back.
 
 ## In CI
 
@@ -210,7 +230,7 @@ A scan of 1,500 branches takes about 11 seconds on an 8-core computer.
 |---|---|
 | `gitgardener.py` | Scanner, rules, cleanup, verification, command line and local server |
 | `dashboard.html` | The 3D tree and the dashboard |
-| `test_gitgardener.py` | 79 tests, run against real temporary Git repositories |
+| `test_gitgardener.py` | 86 tests, run against real temporary Git repositories |
 | `site/` | The demo website. `python3 site/build.py` records it again after a change to the tool |
 | `vercel.json` | Tells Vercel to publish `site/` as it is, with no build |
 | `docs/` | Screenshot and a view-only copy made with `--save` |

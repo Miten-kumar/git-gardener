@@ -149,6 +149,7 @@ iframe { width: 100%; height: 100%; border: 0; display: block; }
       <dl>
         <dt>garden scan</dt><dd>Lists every branch with its condition</dd>
         <dt>garden clean</dt><dd>Choose, dry run, confirm, delete</dd>
+        <dt>garden sync</dt><dd>Merges newer commits from the remote copies</dd>
         <dt>garden undo</dt><dd>Brings back the latest cleanup</dd>
         <dt>garden report</dt><dd>Saves HTML, Markdown, JSON or CSV</dd>
       </dl></div></li>
@@ -156,6 +157,8 @@ iframe { width: 100%; height: 100%; border: 0; display: block; }
     <li data-view="history"><h2><button><span>8</span>Maintain your tree</button></h2><div class="body">
       <p>Scan now and then. A healthy repository gets the answer “No cleanup required”, and nothing is touched.</p>
       <div class="command"><code>garden tree</code></div>
+      <p>If a branch and its remote copy have drifted apart, bring them together. It asks first and never pushes:</p>
+      <div class="command"><code>garden sync</code></div>
       <p>In CI, let the job fail when the health drops too low:</p>
       <div class="command"><code>garden check --min-health 70</code></div>
       <p>Protect branches that must stay, and look back at earlier cleanups:</p>
