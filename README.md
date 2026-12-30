@@ -172,6 +172,8 @@ garden dashboard
 
 A 3D tree grows in your browser while the repository is scanned. The trunk is your main branch, and each labelled limb is one real branch. Older branches sit lower on the trunk.
 
+Drag to turn the tree and scroll to zoom. **Hide names** removes the branch labels, and the line between the tree and the list changes their sizes (double-click it to reset). Clouds drift by, a few birds cross the sky now and then, and dark mode has stars. They are only decoration, and stay still or away when your system asks for reduced motion.
+
 ### Modes
 
 | Mode | What it does |

@@ -17,16 +17,16 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { height: 100%; margin: 0; }
-body { display: grid; grid-template-columns: minmax(0, 1fr) 420px; color: var(--ink); background: var(--surface);
+body { display: grid; grid-template: 100% / minmax(0, 1fr) clamp(340px, var(--panel, 420px), max(340px, 100vw - 300px)); color: var(--ink); background: var(--surface);
   font: 15px/1.45 Seravek, "Gill Sans Nova", Ubuntu, Calibri, "Segoe UI", "Source Sans Pro", sans-serif; }
 button { font: inherit; color: inherit; cursor: pointer; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-#scene { position: relative; overflow: hidden; background: linear-gradient(var(--sky-top), var(--sky-low) 78%); }
+#scene { grid-area: 1 / 1; container-type: inline-size; position: relative; overflow: hidden; background: linear-gradient(var(--sky-top), var(--sky-low) 78%); }
 #scene canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; }
 #scene canvas.over { cursor: pointer; }
 #scene canvas:active { cursor: grabbing; }
-#heading { position: absolute; left: 28px; top: 24px; right: 28px; pointer-events: none; }
+#heading { position: absolute; left: 28px; top: 24px; right: 150px; pointer-events: none; }
 h1 { font-size: 30px; line-height: 1.15; margin: 0; font-weight: 600; overflow-wrap: anywhere; }
 #summary { margin: 4px 0 0; font-size: 15px; max-width: 30ch; }
 #health { margin-top: 12px; width: 190px; font-size: 14px; }
@@ -55,7 +55,12 @@ h1 { font-size: 30px; line-height: 1.15; margin: 0; font-weight: 600; overflow-w
 #views button[aria-pressed=true] { background: var(--accent); color: var(--on-accent); }
 #note { font-size: 13px; padding: 2px 10px; border-radius: 10px; background: var(--surface); }
 
-#panel { display: flex; flex-direction: column; min-height: 0; height: 100vh; height: 100dvh; border-left: 1px solid var(--line); }
+#grip { grid-area: 1 / 2; position: relative; z-index: 4; width: 20px; margin-left: -10px; cursor: col-resize; touch-action: none; }
+#grip::before { content: ""; position: absolute; left: 9px; top: 0; bottom: 0; width: 2px; } #grip:hover::before, #grip:focus-visible::before { background: var(--accent); }
+#grip::after { content: "‹ ›"; position: absolute; left: -3px; top: 50%; width: 26px; height: 44px; margin-top: -22px; border-radius: 13px; background: var(--surface); border: 1px solid var(--line); display: grid; place-items: center; font-size: 13px; font-weight: 600; white-space: nowrap; }
+#grip:focus-visible { outline: 0; } #grip:focus-visible::after { outline: 2px solid var(--accent); }
+#names { position: absolute; z-index: 3; right: 24px; top: 24px; padding: 7px 14px; border: 0; border-radius: 10px; background: var(--surface); font-size: 14px; white-space: nowrap; }
+#panel { grid-area: 1 / 2; display: flex; flex-direction: column; min-height: 0; height: 100vh; height: 100dvh; border-left: 1px solid var(--line); }
 #modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 14px 16px 0; }
 #modes button { display: grid; gap: 4px; align-content: space-between; text-align: left; border: 1px solid var(--line); background: none; border-radius: 10px; padding: 8px 9px; }
 #modes b { font-size: 13px; font-weight: 600; line-height: 1.25; }
@@ -142,9 +147,13 @@ dialog footer { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 
 #folders button span { flex: 1; min-width: 0; overflow-wrap: anywhere; } #folders button em { font-style: normal; font-size: 12.5px; color: var(--accent); white-space: nowrap; } #folders p { margin: 10px; }
 #start footer { margin-top: 16px; display: flex; justify-content: flex-end; }
 #path { font-size: 12.5px; overflow-wrap: anywhere; } #path button { pointer-events: auto; border: 0; background: none; padding: 4px 0; color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+@container (max-width: 420px) {     /* the list was made wide */
+  #names { left: 14px; right: auto; top: 12px; padding: 6px 11px; } #heading { left: 16px; top: 56px; right: 16px; }
+  #views button { padding: 8px 9px; font-size: 13.5px; }
+}
 @media (max-width: 820px) {
   html, body { height: auto; } body { display: block; }
-  #scene { height: 68vh; height: 68svh; } #heading { left: 16px; top: 14px; right: 16px; } h1 { font-size: 23px; } #summary { font-size: 14px; max-width: 19ch; }
+  #grip { display: none; } #scene { height: 68vh; height: 68svh; } #heading { left: 16px; top: 14px; right: 126px; } #names { left: auto; right: 12px; top: 12px; padding: 7px 11px; } h1 { font-size: 23px; } #summary { font-size: 14px; max-width: 19ch; }
   #health #score { font-size: 28px; } #health { margin-top: 6px; } #views button { padding: 9px 11px; } #split span { top: auto; bottom: 128px; }
   #scene canvas { touch-action: pan-y; } #stage { bottom: 14px; } #panel { height: auto; border-left: 0; } #list, #page { overflow: visible; }
   #actions { position: sticky; bottom: 0; background: var(--surface); }
@@ -161,6 +170,7 @@ dialog footer { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 
     <div id="health" hidden><span id="score"></span><span>Tree health, out of 100</span><div id="meter"><i></i></div><span id="gain"></span></div>
     <p id="summary" aria-live="polite"></p></header>
   <div id="split" role="slider" tabindex="0" aria-label="Compare before and after" aria-valuemin="5" aria-valuemax="95" aria-valuenow="50" hidden><span id="split-left"></span><span id="split-right"></span></div>
+  <button id="names">Hide names</button>
   <div id="tip" aria-hidden="true" hidden></div>
   <div id="stage">
     <div id="progress"><span id="step">Starting the scan</span><div id="bar"><i></i></div></div>
@@ -170,6 +180,7 @@ dialog footer { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 
     </div>
   </div>
 </main>
+<div id="grip" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Width of the list" title="Drag to resize. Double-click to reset."></div>
 <aside id="panel" aria-label="Branches and advice">
   <div id="modes" role="radiogroup" aria-label="Cleanup mode" hidden></div>
   <p id="about"></p>
@@ -844,6 +855,31 @@ $("again").onclick = async () => {
 $("prune").onclick = () => confirmPrune(app.limbs.filter(l => app.picked.has(l.name)));
 $("views").onclick = e => { const v = e.target.dataset.view; if (v) { app.view = v; draw(); } };
 
+/* What the reader prefers to see. It is kept in this browser; without storage it lasts until a reload. */
+const prefer = {
+  get(key) { try { return localStorage.getItem(`gardener.${key}`); } catch { return null; } },
+  set(key, value) { try { value === null ? localStorage.removeItem(`gardener.${key}`) : localStorage.setItem(`gardener.${key}`, value); } catch { /* not kept */ } },
+};
+function showNames(on) {
+  tree.names = on;
+  $("names").textContent = on ? "Hide names" : "Show names";
+  prefer.set("names", on ? null : "off");
+}
+$("names").onclick = () => showNames(prefer.names = !prefer.names);
+
+/* The line between the tree and the list: drag it, or focus it and use the arrow keys. */
+const grip = $("grip");
+function resizePanel(width) {       // null is the usual width; the stylesheet keeps both sides usable
+  if (width === null) document.body.style.removeProperty("--panel"); else document.body.style.setProperty("--panel", `${Math.round(width)}px`);
+  const now = Math.round($("panel").offsetWidth);
+  prefer.set("panel", width === null ? null : now);
+  for (const [name, value] of [["min", 340], ["max", Math.max(340, innerWidth - 300)], ["now", now]]) grip.setAttribute(`aria-value${name}`, value);
+}
+grip.onpointerdown = e => { grip.setPointerCapture(e.pointerId); e.preventDefault(); grip.focus({ focusVisible: false }); };
+grip.onpointermove = e => { if (grip.hasPointerCapture(e.pointerId)) resizePanel(innerWidth - e.clientX); };
+grip.ondblclick = () => resizePanel(null);
+grip.onkeydown = e => { const by = { ArrowLeft: 40, ArrowRight: -40 }[e.key]; if (by) { e.preventDefault(); resizePanel($("panel").offsetWidth + by); } };
+
 /* The compare line: drag it, or focus it and use the arrow keys. */
 const split = $("split");
 function moveSplit(share) {
@@ -977,13 +1013,56 @@ void main() {
   color = vec4(pow(base * light, vec3(1. / 2.2)) * alpha, alpha);
 }`;
 
+/* Behind the tree: drifting clouds, and stars at night. The colours of the sky itself are in the stylesheet. */
+const HEAVEN = `#version 300 es
+precision highp float;
+layout(location=0) in vec2 aAt; uniform vec3 uRight, uUp, uAhead; out vec3 vDir;
+void main() { vDir = uAhead + aAt.x * uRight + aAt.y * uUp; gl_Position = vec4(aAt, 0., 1.); }`;
+const CLOUDS = `#version 300 es
+precision highp float;
+in vec3 vDir; uniform float uTime, uNight; out vec4 color;
+float hash(vec3 p) { p = fract(p * .3183099 + .1); p *= 17.; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float noise(vec3 x) {
+  vec3 i = floor(x), f = fract(x); f = f * f * (3. - 2. * f);
+  return mix(mix(mix(hash(i), hash(i + vec3(1,0,0)), f.x), mix(hash(i + vec3(0,1,0)), hash(i + vec3(1,1,0)), f.x), f.y),
+             mix(mix(hash(i + vec3(0,0,1)), hash(i + vec3(1,0,1)), f.x), mix(hash(i + vec3(0,1,1)), hash(i + vec3(1,1,1)), f.x), f.y), f.z);
+}
+float puffs(vec3 p) { return .5 * noise(p) + .27 * noise(p * 2.1) + .15 * noise(p * 4.3) + .08 * noise(p * 8.7); }
+void main() {
+  vec3 d = normalize(vDir), p = vec3(d.x * 3., d.y * 9., d.z * 3.) + vec3(uTime * .012, 0., uTime * .007) + 20.;
+  float body = puffs(p), a = smoothstep(.5, .72, body) * smoothstep(-.02, .1, d.y) * mix(.8, .4, uNight);
+  float lit = clamp(.55 + (body - puffs(p + vec3(0., .5, 0.))) * 2.5, 0., 1.);
+  vec3 cloud = mix(mix(vec3(.80, .86, .88), vec3(1., .995, .97), lit), mix(vec3(.12, .18, .23), vec3(.27, .35, .42), lit), uNight);
+  vec2 at = vec2(atan(d.z, d.x), asin(d.y)) * 38.; float h = hash(vec3(floor(at), 3.));
+  vec2 off = fract(at) - .5 - .3 * vec2(sin(h * 700.), cos(h * 900.));
+  float star = uNight * step(.86, h) * (1. - smoothstep(.02, .035 + .05 * fract(h * 77.), length(off))) * (.6 + .4 * sin(uTime * (1. + h) + h * 900.)) * smoothstep(.0, .2, d.y) * (1. - a);
+  color = vec4(cloud * a, a) + star * vec4(.85, .92, 1., 1.);
+}`;
+
+/* A bird looks along x. Its wings bend once, halfway, and the outer half follows a little later. */
+const BIRD = `#version 300 es
+precision highp float;
+layout(location=0) in vec3 aAt; layout(location=1) in vec4 aPlace; layout(location=2) in vec4 aPose; layout(location=3) in float aRoll;
+uniform mat4 uView; out vec3 vPos;
+void main() {
+  vec3 p = aAt; float out1 = min(abs(p.z), .5), out2 = max(abs(p.z) - .5, 0.);
+  p.y += sin(aPose.z) * out1 + sin(aPose.w) * out2; p.z = sign(p.z) * (cos(aPose.z) * out1 + cos(aPose.w) * out2);
+  p.yz = vec2(p.y * cos(aRoll) - p.z * sin(aRoll), p.y * sin(aRoll) + p.z * cos(aRoll));
+  vPos = aPlace.xyz + aPlace.w * vec3(p.x * aPose.x - p.z * aPose.y, p.y, p.x * aPose.y + p.z * aPose.x);
+  gl_Position = uView * vec4(vPos, 1.);
+}`;
+const FEATHERS = `#version 300 es
+precision highp float;
+in vec3 vPos; uniform vec3 uBird; out vec4 color;
+void main() { vec3 n = normalize(cross(dFdx(vPos), dFdy(vPos))); color = vec4(uBird * (.8 + .45 * abs(n.y)), 1.); }`;
+
 const EMPTY = `#version 300 es
 precision mediump float; void main() {}`;
 
 /* ---------------------------------------------------------------- 3D: tree */
 
-const DAY = { wood: "#6b4f3a", dryWood: "#a08e78", grass: ["#7d8450", "#648c4a"], soil: "#7a5f45", sun: [1.95, 1.8, 1.45], sky: [.6, .7, .78], bounce: [.33, .36, .27] };
-const NIGHT = { wood: "#5d4a3c", dryWood: "#8d8377", grass: ["#4c5540", "#3b6144"], soil: "#4a3d33", sun: [1.05, 1.2, 1.45], sky: [.42, .5, .62], bounce: [.2, .23, .24] };
+const DAY = { wood: "#6b4f3a", dryWood: "#a08e78", grass: ["#7d8450", "#648c4a"], soil: "#7a5f45", sun: [1.95, 1.8, 1.45], sky: [.6, .7, .78], bounce: [.33, .36, .27], bird: "#3d4a52" };
+const NIGHT = { wood: "#5d4a3c", dryWood: "#8d8377", grass: ["#4c5540", "#3b6144"], soil: "#4a3d33", sun: [1.05, 1.2, 1.45], sky: [.42, .5, .62], bounce: [.2, .23, .24], bird: "#8b9ca6" };
 const LOOK = {   // leaf colour, how many leaves stay, how dry the wood is
   bud: { leaf: "#6fa05a", leaves: 1, dry: 0 }, protected: { leaf: "#3f9e4d", leaves: 1, dry: 0 },
   active: { leaf: "#5cb548", leaves: 1, dry: 0 }, attention: { leaf: "#ecce2c", leaves: .9, dry: .1 }, merged: { leaf: "#d9702a", leaves: .7, dry: .3 },
@@ -1025,7 +1104,8 @@ const tree = (() => {
     for (let i = 0; i < gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i++) { const { name } = gl.getActiveUniform(p, i); at[name] = gl.getUniformLocation(p, name); }
     return { p, at };
   };
-  const programs = { wood: compile(WOOD, PAINT), leaf: compile(LEAF, PAINT), ground: compile(GROUND, PAINT), woodShade: compile(WOOD, EMPTY), leafShade: compile(LEAF, EMPTY) };
+  const programs = { wood: compile(WOOD, PAINT), leaf: compile(LEAF, PAINT), ground: compile(GROUND, PAINT), woodShade: compile(WOOD, EMPTY), leafShade: compile(LEAF, EMPTY),
+    sky: compile(HEAVEN, CLOUDS), bird: compile(BIRD, FEATHERS) };
 
   function mesh(points, size, instanceSizes) {
     const vao = gl.createVertexArray(), shape = gl.createBuffer(), copies = gl.createBuffer();
@@ -1050,6 +1130,12 @@ const tree = (() => {
   const disc = [];
   for (let i = 0; i < 48; i++) { const a = i / 48 * Math.PI * 2, b = (i + 1) / 48 * Math.PI * 2; disc.push(0, 0, 0, 9 * Math.cos(b), 0, 9 * Math.sin(b), 9 * Math.cos(a), 0, 9 * Math.sin(a)); }
   const wood = mesh(tube, 2, [3, 3, 3, 3, 3, 3, 3, 3, 4, 4]), leaves = mesh(leafShape, 3, [4, 4, 4, 4, 4]), ground = mesh(disc, 3, []);
+  const nose = [.52, 0, 0], tail = [-.42, .02, 0], back = [.05, .1, 0], belly = [.08, -.08, 0], birdShape = [];
+  for (const z of [1, -1]) {
+    const flank = [.05, 0, .1 * z], front = [.2, .02, .06 * z], rear = [-.16, .02, .06 * z], bend = [.22, .02, .5 * z], bendRear = [-.1, .02, .5 * z], tip = [-.12, .02, 1.05 * z];
+    birdShape.push(nose, back, flank, back, tail, flank, nose, flank, belly, belly, flank, tail, front, bend, rear, rear, bend, bendRear, bend, tip, bendRear, tail, [-.72, .02, .13 * z], [-.66, .02, 0]);
+  }
+  const heaven = mesh([-1, -1, 3, -1, -1, 3], 2, []), birds = mesh(birdShape.flat(), 3, [4, 4, 1]);
 
   const owners = gl.createTexture(), shadow = gl.createTexture(), shadowBuffer = gl.createFramebuffer(), SHADOW = 2048;
   gl.bindTexture(gl.TEXTURE_2D, owners);
@@ -1065,7 +1151,7 @@ const tree = (() => {
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 
   const nobody = { roster: new Map(), shape: 0, turns: new Map() };
-  const world = { limbs: new Map(), trunkName: "", left: nobody, right: nobody, view: "left", split: .5, hot: null, filter: null, shape: 0, trunkGrow: 0, trunkHeat: 0, sweep: null };
+  const world = { limbs: new Map(), trunkName: "", left: nobody, right: nobody, view: "left", split: .5, hot: null, filter: null, names: true, shape: 0, trunkGrow: 0, trunkHeat: 0, sweep: null };
   const camera = { turn: .5, tilt: .13, zoom: 1, turnTo: null, idle: true };
   const newLimb = () => ({ grow: 0, cut: 0, leaves: 1, heat: 0, rgb: [...LOOK.bud.rgb], dry: 0, turn: 0, pile: 0, swept: 0, wait: 0, ripe: false });
   const wrap = a => ((a + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
@@ -1262,7 +1348,7 @@ const tree = (() => {
     for (const l of [...labels].sort((a, b) => (b.name === world.hot || b.cutting) - (a.name === world.hot || a.cutting) || a.depth - b.depth)) {
       const hot = l.name === world.hot || l.cutting;
       const clear = !taken.some(t => l.x < t.x + t.w + 4 && t.x < l.x + l.w + 4 && l.y < t.y + t.h + 3 && t.y < l.y + l.h + 3);
-      l.on = !comparing && (visible(l) || l.cutting) && (hot || (clear && l.y > top && l.y + l.h < bottom && l.depth < distance + 1));
+      l.on = world.names && !comparing && (visible(l) || l.cutting) && (hot || (clear && l.y > top && l.y + l.h < bottom && l.depth < distance + 1));
       if (l.on) taken.push(l);
       l.node.className = `label${l.on ? " on" : ""}${hot && l.on ? " hot" : ""}`;
       const text = l.cutting ? `✂️ ${l.name}` : l.name;
@@ -1331,7 +1417,30 @@ const tree = (() => {
     else if (camera.idle && !calm && !world.hot) camera.turn += dt * .06;
   }
 
+  /* ---- birds: now and then a few cross the sky, mostly behind the tree. They are only decoration. */
+  let flock = null, nextFlock = 2 + Math.random() * 4;
+  function fly(dt, right, ahead, aspect) {
+    if (calm) return;
+    if (!flock) {
+      if ((nextFlock -= dt) > 0) return;
+      const side = Math.random() < .5 ? 1 : -1, behind = Math.random() < .8 ? 3 + Math.random() * 8 : -5, half = Math.tan(.31) * aspect * (distance + behind) + 2.5;
+      const way = unit(add(mul(right, side), mul(ahead, (Math.random() - .5) * .3))), count = 1 + Math.floor(Math.random() ** 1.5 * 8);
+      flock = { way, from: add(add([0, 5 + Math.random() * 3.2, 0], mul(ahead, behind)), mul(right, -side * half)), gone: 0, far: 2 * half + 3, speed: 1.9 + Math.random() * 1.1, time: 0, rise: (Math.random() - .3) * .12,
+        birds: Array.from({ length: count }, (_, i) => ({ back: Math.ceil(i / 2) * (.95 + Math.random() * .4), aside: (i % 2 ? 1 : -1) * Math.ceil(i / 2) * (.6 + Math.random() * .25), up: (Math.random() - .5) * .9, size: .46 + Math.random() * .12, phase: Math.random() * 6.28, beat: 8 + Math.random() * 2 })) };
+    }
+    flock.time += dt; flock.gone += dt * flock.speed;
+    const { way, from, gone, time, rise } = flock, data = [], near = Math.sign(way[2] * ahead[0] - way[0] * ahead[2]) || 1;     // lean over, so the wings can be seen
+    for (const b of flock.birds) {
+      const along = gone - b.back, flap = .25 + .75 * clamp(Math.sin(time * .8 + b.phase) * 2 + 1, 0, 1), beat = time * b.beat + b.phase;     // they beat their wings, then glide
+      data.push(from[0] + way[0] * along - way[2] * b.aside, from[1] + b.up + rise * along + Math.sin(time * 1.3 + b.phase) * .14, from[2] + way[2] * along + way[0] * b.aside, b.size,
+        way[0], way[2], .12 + Math.sin(beat) * .62 * flap, .05 + Math.sin(beat - .9) * .8 * flap, near * (.5 + Math.sin(time * .7 + b.phase) * .15));
+    }
+    birds.fill(data);
+    if (gone > flock.far + 4) { flock = null; birds.count = 0; nextFlock = 6 + Math.random() * 14; }
+  }
+
   /* ---- drawing */
+  let drawn = 0;
   const palette = () => night.matches ? NIGHT : DAY;
   function render(now) {
     const width = canvas.clientWidth, height = canvas.clientHeight, ratio = Math.min(devicePixelRatio || 1, 1.75);
@@ -1345,7 +1454,9 @@ const tree = (() => {
     matrix = times(perspective(.62, aspect, .5, 60), lookAt(eye, middle));
     // The sun stays over the viewer's shoulder, so the side being looked at is never in the dark.
     const a = camera.turn + .75, sun = unit([Math.cos(a), 1.15, Math.sin(a)]), sunView = times(ortho(7.4, 1, 30), lookAt(add([0, 3, 0], mul(sun, 14)), [0, 3, 0]));
-    const time = calm ? 0 : now / 1000;
+    const time = calm ? 0 : now / 1000, ahead = unit(add(middle, mul(eye, -1))), right = unit([-ahead[2], 0, ahead[0]]);
+    const up = [right[1] * ahead[2] - right[2] * ahead[1], right[2] * ahead[0] - right[0] * ahead[2], right[0] * ahead[1] - right[1] * ahead[0]], open = Math.tan(.31);
+    fly(Math.min(.05, Math.max(0, now - drawn) / 1000), right, unit([ahead[0], 0, ahead[2]]), aspect); drawn = now;
 
     const scene = (data, shape, from, to) => {
       const p = palette(), size = data.length / 16, grass = rgb(p.grass[0]).map((c, i) => mix(c, rgb(p.grass[1])[i], shape));
@@ -1372,8 +1483,12 @@ const tree = (() => {
       gl.enable(gl.SCISSOR_TEST); gl.scissor(Math.round(from * w), 0, Math.round((to - from) * w), h);
       gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       gl.bindTexture(gl.TEXTURE_2D, shadow);
+      gl.disable(gl.DEPTH_TEST); use(programs.sky, matrix);
+      gl.uniform3fv(programs.sky.at.uRight, mul(right, open * aspect)); gl.uniform3fv(programs.sky.at.uUp, mul(up, open)); gl.uniform3fv(programs.sky.at.uAhead, ahead); gl.uniform1f(programs.sky.at.uNight, night.matches ? 1 : 0);
+      heaven.draw(); gl.enable(gl.DEPTH_TEST);
       use(programs.ground, matrix); ground.draw();
       use(programs.wood, matrix); wood.draw(); use(programs.leaf, matrix); leaves.draw();
+      if (birds.count) { use(programs.bird, matrix); gl.uniform3fv(programs.bird.at.uBird, rgb(p.bird).map(c => c ** (1 / 2.2))); birds.draw(); }
     };
     if (world.view === "compare") {
       const half = s => table(s.shape, 1, name => goal(name, s));
@@ -1404,6 +1519,7 @@ const tree = (() => {
     },
     get hot() { return world.hot; }, set hot(name) { world.hot = name; },
     set split(x) { world.split = x; },
+    set names(on) { world.names = on; },
     face(name) {
       const limb = world.limbs.get(name);
       if (!limb) return;
@@ -1414,6 +1530,9 @@ const tree = (() => {
   };
 })();
 
+prefer.names = prefer.get("names") !== "off";
+showNames(prefer.names);
+resizePanel(Number(prefer.get("panel")) || null);
 if (BOOT.data) take(BOOT.data); else poll();
 </script>
 </body>
