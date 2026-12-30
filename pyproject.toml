@@ -10,6 +10,7 @@ readme = "README.md"
 requires-python = ">=3.10"
 
 [project.scripts]
+garden = "gitgardener:main"
 git-gardener = "gitgardener:main"
 
 [tool.setuptools]

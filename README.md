@@ -13,7 +13,7 @@ The goal is a healthy repository, not a small one. A healthy repository gets the
 - **Finds merged work that Git misses**: squash merges, rebase merges and cherry-picks, not only merge commits.
 - **Explains every answer**: each branch gets Keep, Review or Safe to delete, with the reason.
 - **Reads pull requests**: a branch with an open or draft PR is always kept.
-- **Checks its own work**: a fresh scan after each change confirms the result, and every change comes with an undo command.
+- **Checks its own work**: a fresh scan after each change confirms the result, and `garden undo` brings deleted branches back.
 - **Shows it as a 3D tree** that grows during the scan and compares before with after.
 - **Has no dependencies**: one Python file, and one HTML page drawn with plain WebGL 2.
 
@@ -25,18 +25,73 @@ python3 -m http.server 8000 --bind 127.0.0.1 -d site    # then open http://127.0
 
 ## Quick start
 
-Clone this repository, then run this inside its folder:
+Clone this repository, then run this inside its folder to get the `garden` command:
 
 ```bash
-python3 gitgardener.py dashboard -C /path/to/any/repo
+mkdir -p ~/.local/bin && ln -s "$PWD/gitgardener.py" ~/.local/bin/garden
 ```
 
-It starts in Suggestion Only mode, so it changes nothing.
+Now open any repository and try it:
+
+```bash
+garden tree         # draw its branches in the terminal
+garden dashboard    # open the 3D tree in the browser
+```
+
+Neither changes your branches. If `garden` is not found, open a new terminal. On Windows, or if you prefer pipx, use `pipx install .` instead.
+
+If you already have another tool called `garden` (garden.io has one), use a different name for the link, such as `git-gardener`. Without any link, `python3 gitgardener.py tree -C /path/to/repo` does the same.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `garden tree` | Draws the branches as a tree, the newest at the top |
+| `garden scan` | Lists every branch by condition, with its age and risks |
+| `garden why BRANCH` | Explains the advice for one branch |
+| `garden clean` | Lets you choose, shows a dry run, asks, deletes, then checks the result |
+| `garden undo` | Brings back what the latest cleanup deleted |
+| `garden history` | Lists earlier changes, with their commands and undo commands |
+| `garden check` | Fails when the health is too low, for scripts and CI |
+| `garden report` | Saves an HTML, Markdown, JSON or CSV report |
+| `garden dashboard` | Opens the 3D tree |
+
+They work on the repository you are in. Add `-C /path/to/repo` for another one, and `-h` for all options.
+
+```text
+$ garden tree
+
+🌳 shop   health 40 of 100  ████████░░░░░░░░░░░░
+│
+├── 🌳 chore/build        checked out now
+├── 🌳 hotfix/cart        checked out now
+├── 🌻 feature/profile    it has diverged from its remote copy (1 ahead, 1 behind)
+├── 🌻 feature/dark-mode  it conflicts with origin/main in 1 file
+├── 🌿 feature/payments   active 1 day ago
+├── 🌿 feature/search     active 3 days ago
+├── 🌿 feature/reviews    active 6 days ago
+├── 🍂 fix/typo           safe to delete; merged into origin/main
+├── 🍂 fix/checkout       safe to delete; merged into origin/main
+├── 🍂 chore/deps         safe to delete; merged into origin/main
+├── 🍂 feature/coupons    safe to delete; squash-merged into origin/main; inactive 33 days
+├── 🍂 feature/login      safe to delete; merged into origin/main; inactive 40 days
+├── 🍁 fix/header         deleted on remote; inactive 65 days
+├── 🥀 feature/wishlist   inactive 70 days
+├── 🥀 spike/graphql      inactive 88 days
+├── 🍂 feature/cart       safe to delete; squash-merged into origin/main; deleted on remote; inactive 95 days
+├── 🪵 experiment-ai      inactive 120 days
+├── 🪵 old/redesign       inactive 160 days
+├── 🌳 develop            base branch
+│
+┴ main
+
+6 branches can be removed safely.
+```
 
 ## Dashboard
 
 ```bash
-python3 gitgardener.py dashboard -C /path/to/repo
+garden dashboard
 ```
 
 A 3D tree grows in your browser while the repository is scanned. The trunk is your main branch, and each labelled limb is one real branch. Older branches sit lower on the trunk.
@@ -87,31 +142,31 @@ The rounded canopy, grass, fence and flowers are scenery. They fill out as the r
 
 The page is drawn with plain WebGL 2, with no libraries and nothing loaded from the internet. The server listens only on your own computer and needs the secret link it prints.
 
-## Use
+## Cleaning up and undoing
 
 ```bash
-python3 gitgardener.py scan -C /path/to/repo     # look; deletes nothing
-python3 gitgardener.py clean -C /path/to/repo    # choose, dry run, confirm, delete
-python3 gitgardener.py report -C /path/to/repo   # save an HTML report (-o FILE.csv, .json or .md)
-python3 gitgardener.py history -C /path/to/repo  # earlier cleanups; add an id to see one
+garden clean                                  # choose, dry run, confirm, delete
+garden clean --merged --dry-run               # show the plan and stop
+garden clean --merged --yes                   # for scripts
+garden clean --stale --stale-days 90          # stale branches; asks about each risky one
+garden clean --merged --scope all             # include remote branches
+garden clean old-idea --approve old-idea      # allow one unmerged branch
 ```
 
-To run it as `git gardener` in any repository, add an alias (use the real path):
+`garden undo` shows what would come back and asks first. It asks separately before it pushes branches back to a remote, because that affects everyone. It never replaces a branch that has the same name now, and it scans again to confirm the result. To undo an older cleanup, add its id from `garden history`.
 
-```bash
-git config --global alias.gardener '!python3 /path/to/gitgardener.py'
-```
+## In CI
 
-Or install it with `pipx install .`
+`garden check` exits with 1 when the health is below `--min-health` (70 by default). For example, in a GitHub Actions job:
 
-More ways to clean:
-
-```bash
-git gardener clean --merged --dry-run            # show the plan and stop
-git gardener clean --merged --yes                # for scripts
-git gardener clean --stale --stale-days 90       # stale branches; asks about each risky one
-git gardener clean --merged --scope all          # include remote branches
-git gardener clean old-idea --approve old-idea   # allow one unmerged branch
+```yaml
+- uses: actions/checkout@v4
+  with:
+    fetch-depth: 0        # the whole history, or merged branches cannot be recognised
+- run: git clone --depth 1 https://github.com/Miten-kumar/git-gardener.git /tmp/git-gardener
+- run: python3 /tmp/git-gardener/gitgardener.py check --min-health 70
+  env:
+    GH_TOKEN: ${{ github.token }}
 ```
 
 ## Settings
@@ -136,7 +191,7 @@ By default, a branch counts as merged when its work is in the remote's default b
 - If a branch changes after the scan, it is not deleted. This also holds for remote branches.
 - Before a change, the state of every branch is saved. If that fails, nothing is deleted.
 - After a change, a fresh scan checks that the chosen branches are gone, on the remote too, and that protected branches, other branches and their commits are still there. An improvement is reported only when this confirms it.
-- Each cleanup saves a report with restore commands in `.git/gardener/`. They work until Git garbage-collects the commits, often about two weeks for unmerged work, so restore soon.
+- Each cleanup saves a report with restore commands in `.git/gardener/`. They, and `garden undo`, work until Git garbage-collects the commits, often about two weeks for unmerged work, so restore soon.
 - Untracked files are counted but never deleted, because that cannot be undone. Tags are never suggested for deletion.
 
 From the command line, `scan` and `clean` fetch from your remotes but do not prune. Use `--no-fetch` to stay offline and `--no-pr` to skip GitHub.
@@ -155,7 +210,7 @@ A scan of 1,500 branches takes about 11 seconds on an 8-core computer.
 |---|---|
 | `gitgardener.py` | Scanner, rules, cleanup, verification, command line and local server |
 | `dashboard.html` | The 3D tree and the dashboard |
-| `test_gitgardener.py` | 70 tests, run against real temporary Git repositories |
+| `test_gitgardener.py` | 79 tests, run against real temporary Git repositories |
 | `site/` | The demo website. `python3 site/build.py` records it again after a change to the tool |
 | `vercel.json` | Tells Vercel to publish `site/` as it is, with no build |
 | `docs/` | Screenshot and a view-only copy made with `--save` |

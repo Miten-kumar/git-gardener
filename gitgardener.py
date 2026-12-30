@@ -7,6 +7,7 @@ import argparse
 import contextlib
 import copy
 import csv
+import difflib
 import fnmatch
 import hashlib
 import html
@@ -35,6 +36,7 @@ from urllib.parse import parse_qs, urlsplit
 DEFAULT_PROTECTED = ["main", "master", "develop"]
 DEFAULT_STALE_DAYS = 30
 DEFAULT_DEAD_DAYS = 90
+DEFAULT_MIN_HEALTH = 70
 WORKERS = 8
 MAX_BASE_COMMITS = 20_000
 MAX_BRANCH_COMMITS = 500
@@ -1303,6 +1305,83 @@ def print_garden(garden: Garden) -> None:
     print_warnings(garden)
 
 
+def print_tree(garden: Garden) -> None:
+    """The branches as a tree: the newest at the top, the main branch as the trunk."""
+    facts, found = summarize(garden), limbs(garden.branches)
+    health = facts["health"]
+    bar = "█" * round(health / 5) + "░" * (20 - round(health / 5))
+    print(paint(f"\n🌳 {garden.repo}", "1") + f"   health {health} of 100  "
+          + paint(bar, "32" if health >= 70 else "33" if health >= 40 else "31") + "\n│")
+    found.pop(garden.bases[0], None)
+    width = min(40, max(map(len, found), default=0))
+    room = shutil.get_terminal_size().columns - width - 11 if sys.stdout.isatty() else None
+    for limb in sorted(found.values(), key=lambda l: -max(b.last_activity for b in l.copies)):
+        icon, _, colour = STATUS[limb.status]
+        lead = next(b for b in limb.copies if b.status == limb.status)
+        notes = ["safe to delete"] if limb.advice == "delete" else []
+        text = "; ".join([*notes, *lead.signals]) or f"active {ago(lead.age_days)}"
+        if room and len(text) > room:
+            text = text[:max(1, room - 1)] + "…"
+        print(f"├── {icon} {paint(limb.name.ljust(width), colour)}  {text}".rstrip())
+    print(f"│\n┴ {paint(garden.bases[0], '1')}\n\n{facts['verdict']}")
+    print_warnings(garden)
+
+
+def print_why(garden: Garden, wanted: str) -> None:
+    """Everything that led to the advice for one branch."""
+    match = next((b for b in garden.branches if b.label == wanted), None) or next(
+        (b for b in garden.branches if b.name == wanted), None)
+    if match is None:
+        close = difflib.get_close_matches(wanted, sorted({b.name for b in garden.branches}), 2)
+        raise GardenerError(f"Branch not found: {wanted}." + (f" Did you mean {' or '.join(close)}?" if close else ""))
+    limb = limbs(garden.branches)[match.name]
+    icon, title, colour = STATUS[limb.status]
+    advice = {"keep": "Keep it", "review": "Review it", "delete": "Safe to delete"}[limb.advice]
+    print(paint(f"\n{icon} {limb.name}: {advice}", f"1;{colour}") + f"\n   {title}")
+    same: dict[tuple, list[Branch]] = {}             # copies with the same story are told once
+    for b in limb.copies:
+        same.setdefault((b.sha, b.why, *b.risks), []).append(b)
+    for b, *others in same.values():
+        print(paint("\n" + " and ".join(c.label for c in [b, *others]), "1") + f"  {b.sha[:10]}\n   {b.why}")
+        facts = [("Last activity", f"{ago(b.age_days)}, last commit by {b.author}")]
+        if not b.protected:
+            facts.append((f"Against {b.base}", f"{plural(b.ahead, 'commit')} ahead, {b.behind} behind"))
+        if b.landed:
+            facts.append(("How it landed", b.landed))
+        if b.facts.get("conflicts"):
+            facts.append(("Conflicts in", listing(b.facts["conflicts"])))
+        if b.pr:
+            facts.append(("Pull request", f"#{b.pr['number']}, {b.pr['state'].lower()}  {b.pr.get('url') or ''}".rstrip()))
+        if b.duplicates:
+            facts.append(("Same change as", listing(b.duplicates)))
+        if b.risks and not b.protected:
+            facts.append(("Deleting it", "needs your approval: " + ", ".join(b.risks)))
+        for name, value in facts:
+            print(f"   {name + ':':<22} {value}")
+    lead = next((b for b in limb.copies if not b.remote), limb.copies[0])
+    if limb.status == "protected":
+        return
+    label, base = shlex.quote(lead.label), shlex.quote(lead.base)
+    steps = [f"See its commits:  git log --oneline {base}..{label}"] if lead.ahead else []
+    if limb.advice != "keep":
+        steps.append(f"Delete it:        garden clean {label}" + (f" --approve {label}" if lead.risks else ""))
+    if steps:
+        print("\n   ".join([paint("\nNext", "1"), *steps]))
+
+
+def check_health(garden: Garden, least: int) -> int:
+    """For scripts and CI: 0 when the repository is healthy enough, otherwise 1."""
+    facts = summarize(garden)
+    good = facts["health"] >= least
+    print(f"{'✅' if good else '❌'} {garden.repo}: health {facts['health']} of 100, at least {least} needed.")
+    if not good:
+        for s in suggestions(garden):
+            if s["level"] != "info":
+                print(f"   - {s['title']}: {listing(s['branches']) or s['why']}")
+    print_warnings(garden)
+    return 0 if good else 1
+
+
 def print_warnings(garden: Garden) -> None:
     for warning in garden.warnings:
         print(paint(f"\n⚠ {warning}", "33"))
@@ -1424,7 +1503,9 @@ def prune(git: Git, garden: Garden, ready: list[Branch], kept: list, approved=()
         results.append((b, "failed" if error else "deleted", error))
         session["actions"].append({"branch": b.label, "sha": b.sha, "command": shlex.join(["git", *delete_command(b)]),
                                    "outcome": results[-1][1], "detail": error,
-                                   "restore": None if error else restore_command(b)})
+                                   "restore": None if error else restore_command(b),
+                                   "ref": b.ref, "name": b.name, "remote": b.remote, "gone": b.gone,
+                                   "upstream": [b.upstream_remote, b.upstream_name]})
     session["actions"] += [{"branch": b.label, "sha": b.sha, "command": None, "outcome": outcome, "detail": detail,
                             "restore": None} for b, outcome, detail in kept]
     save_session(git, session)
@@ -1595,10 +1676,11 @@ def read_session(git: Git, name: str) -> dict:
         raise GardenerError("There is no such entry in the history.")
 
 
-def verify(git: Git, before: Garden, results: list, after: Garden, expect: dict | None = None) -> dict:
+def verify(git: Git, before: Garden, results: list, after: Garden, expect: dict | None = None, restored=()) -> dict:
     """Compare a fresh scan with the one from before the change, trusting nothing the change reported.
 
-    `results` lists (branch, outcome, detail), and `expect` what an action should have changed. Each check ends as True, False, or None for 'could not tell'.
+    `results` lists (branch, outcome, detail), `expect` what an action should have changed,
+    and `restored` the branches that an undo brought back. Each check ends as True, False, or None for 'could not tell'.
     """
     checks = []
 
@@ -1629,6 +1711,13 @@ def verify(git: Git, before: Garden, results: list, after: Garden, expect: dict 
         wrong = [ref.split("/", 2)[2] for ref, sha in expect.items() if git.sha(ref) != sha]
         check("The change took effect", not wrong, f"Not as planned: {listing(wrong)}." if wrong else
               f"{plural(len(expect), 'reference')} checked.")
+    pushed = [b for b in restored if b.remote and not b.gone]
+    if pushed:
+        absent = [b.label for b in pushed if b.remote in after.heads and after.heads[b.remote].get(b.name) != b.sha]
+        unknown = [b.label for b in pushed if b.remote not in after.heads]
+        check("The remote has its branches again", False if absent else None if unknown else True,
+              f"Not there: {listing(absent)}." if absent else f"The remote could not be asked about {listing(unknown)}."
+              if unknown else f"{plural(len(pushed), 'branch')} checked.")
     gone = {b.ref for b in deleted} | set(expect or {})
     others = [b for b in before.branches if b.ref not in gone]
     guarded = [b for b in others if b.protected]
@@ -1648,7 +1737,7 @@ def verify(git: Git, before: Garden, results: list, after: Garden, expect: dict 
 
     old, new = limbs(before.branches), limbs(after.branches)
     issues = [f"{name}: {STATUS[limb.status][1]}" for name, limb in new.items()
-              if limb.health < (old[name].health if name in old else 1)]
+              if limb.health < (old[name].health if name in old else 1) and name not in {b.name for b in restored}]
     first, last = summarize(before), summarize(after)
     results_seen = [c["ok"] for c in checks]
     result = "failed" if False in results_seen else "unsure" if None in results_seen else "confirmed"
@@ -1668,11 +1757,137 @@ def verify(git: Git, before: Garden, results: list, after: Garden, expect: dict 
 
 
 def finish_session(git: Git, session: dict, before: Garden, results: list, after: Garden,
-                   expect: dict | None = None) -> dict:
-    session["after"], session["verification"] = snapshot(after), verify(git, before, results, after, expect)
+                   expect: dict | None = None, restored=()) -> dict:
+    session["after"] = snapshot(after)
+    session["verification"] = verify(git, before, results, after, expect, restored)
     session["finished"] = datetime.now().astimezone().isoformat(timespec="seconds")
     save_session(git, session)
     return session["verification"]
+
+
+# ------------------------------------------------------------------------- undo
+
+
+def deleted_by(session: dict) -> list[Branch]:
+    """The branches that a cleanup deleted, as its history entry describes them."""
+    found = []
+    for a in session["actions"]:
+        if a["outcome"] != "deleted":
+            continue
+        try:
+            place = f"refs/remotes/{a['remote']}/" if a["remote"] else "refs/heads/"
+            if a["ref"] != place + a["name"] or not re.fullmatch(r"[0-9a-f]{40,64}", a["sha"]):
+                raise ValueError
+            up_remote, up_name = a["upstream"]
+        except (KeyError, ValueError, TypeError):
+            raise GardenerError(f"The entry {session['id']} cannot be undone automatically. "
+                                f"Its undo commands are in: garden history {session['id']}")
+        found.append(Branch(ref=a["ref"], name=a["name"], sha=a["sha"], last_commit=0, author="", remote=a["remote"],
+                            upstream_remote=up_remote, upstream_name=up_name, label=a["branch"], gone=a["gone"]))
+    return found
+
+
+def why_not_back(git: Git, garden: Garden, b: Branch) -> str | None:
+    """'' when the branch can come back, None when it already is, or what is in the way."""
+    on_server = b.remote and not b.gone
+    if on_server and b.remote not in garden.heads:
+        return f"'{b.remote}' could not be asked"
+    now = garden.heads[b.remote].get(b.name) if on_server else git.sha(b.ref)
+    if now == b.sha:
+        return None
+    if now:
+        return "another branch has this name now"
+    # Being able to name a commit is not enough: its whole history and all files must still be here.
+    if git.run("rev-list", "--objects", "--quiet", b.sha, "--not", "--all", check=False).returncode:
+        return "Git has already cleared out its commits"
+    return ""
+
+
+def restore_branch(git: Git, b: Branch) -> str:
+    """Bring one branch back and return an error message, or ''. It never replaces an existing branch."""
+    if b.remote is None:
+        command = ["branch", "--no-track", "--", b.name, b.sha]
+    elif b.gone:
+        command = ["update-ref", b.ref, b.sha, "0" * len(b.sha)]
+    else:
+        # The empty lease makes the server refuse if the branch exists by now.
+        command = ["push", f"--force-with-lease=refs/heads/{b.name}:", b.remote, f"{b.sha}:refs/heads/{b.name}"]
+    proc = git.run(*command, check=False, timeout=NETWORK_TIMEOUT)
+    if proc.returncode:
+        lines = [line.strip() for line in proc.stderr.splitlines() if line.strip()]
+        return next((line for line in lines if "rejected" in line), lines[0] if lines else "unknown error")
+    if b.remote is None and b.upstream_remote and b.upstream_name:
+        git.run("config", "--local", f"branch.{b.name}.remote", b.upstream_remote, check=False)
+        git.run("config", "--local", f"branch.{b.name}.merge", f"refs/heads/{b.upstream_name}", check=False)
+    return ""
+
+
+def undo(git: Git, args, options: dict) -> int:
+    """Bring back what a cleanup deleted: the given one, or the latest that still has something missing."""
+    garden = scan(git, **options)
+    print_warnings(garden)
+    names = [args.id] if args.id else [s["id"] for s in read_history(git)["sessions"] if s["kind"] == "cleanup"]
+    session, ready, blocked = None, [], []
+    for name in names:
+        session = read_session(git, name)
+        if session["kind"] != "cleanup":
+            raise GardenerError(f"Only cleanups can be undone here. For this {session['kind']}, see: garden history {name}")
+        states = [(b, why_not_back(git, garden, b)) for b in deleted_by(session)]
+        ready, blocked = [b for b, why in states if why == ""], [(b, why) for b, why in states if why]
+        if ready or blocked:
+            break
+    if not ready and not blocked:
+        print("Nothing to undo: no deleted branch is missing.")
+        return 0
+
+    print(paint(f"\n↩️  Undo the cleanup of {session['started'].replace('T', ' ')[:16]}", "1"))
+    here, server = [b for b in ready if not b.remote or b.gone], [b for b in ready if b.remote and not b.gone]
+    width = name_width([*ready, *(b for b, _ in blocked)])
+    for title, group in (("Can come back on this computer", here), ("Can be pushed back to the remote, for everyone", server)):
+        if group:
+            print(f"\n  {title}:")
+            for b in group:
+                print(f"    🌱 {b.label.ljust(width)}  {b.sha[:10]}")
+    if blocked:
+        print("\n  Cannot come back:")
+        for b, why in blocked:
+            print(f"    ⚠  {b.label.ljust(width)}  {b.sha[:10]}  {why}")
+    if args.dry_run or not ready:
+        print("\nNothing was changed.")
+        return 0 if ready else 1
+
+    chosen = []
+    if args.yes:
+        chosen = here + (server if args.remote else [])
+        if server and not args.remote:
+            print("\nℹ  The remote is left alone. Add --remote to push its branches back.")
+    elif not sys.stdin.isatty():
+        print("\nNothing was changed. Add --yes to bring these branches back.")
+        return 0
+    else:
+        def agreed(question: str) -> bool:
+            return input(f"\n{question} [y/N]: ").strip().lower() in ("y", "yes")
+        if here and agreed(f"Bring back {plural(len(here), 'branch')} on this computer?"):
+            chosen += here
+        if server and agreed(f"Push {plural(len(server), 'branch')} back to {listing(sorted({b.remote for b in server}))}?"):
+            chosen += server
+    if not chosen:
+        print("Nothing was changed.")
+        return 0
+
+    entry, back = begin_session(git, "undo", garden), []
+    print()
+    for b in chosen:
+        error = restore_branch(git, b)
+        if not error:
+            back.append(b)
+        print(f"  ❌ {b.label}: {error}" if error else f"  🌱 {b.label} is back")
+        entry["actions"].append({"branch": b.label, "sha": b.sha, "command": restore_command(b), "detail": error,
+                                 "outcome": "failed" if error else "restored", "restore": None})
+    save_session(git, entry)
+    check = finish_session(git, entry, garden, [], scan(git, **options), {b.ref: b.sha for b in back}, back)
+    print_check(check)
+    return 1 if len(back) < len(chosen) or check["result"] == "failed" else 0
 
 
 # ---------------------------------------------------------------- branch actions
@@ -2372,7 +2587,8 @@ def garden_facts(garden: Garden) -> dict:
 
 
 def dashboard_page(boot: dict, nonce: str = "") -> str:
-    places = [Path(__file__).parent, Path(sysconfig.get_path("data"), "share", "git-gardener")]
+    places = [Path(__file__).resolve().parent,      # also when it is started through a link
+              Path(sysconfig.get_path("data"), "share", "git-gardener")]
     source = next((p / "dashboard.html" for p in places if (p / "dashboard.html").is_file()), None)
     if not source:
         raise GardenerError("dashboard.html is missing. Keep it next to gitgardener.py.")
@@ -2520,10 +2736,16 @@ def build_parser() -> argparse.ArgumentParser:
     common.add_argument("--no-fetch", action="store_true", help="do not contact remotes; use local data")
     common.add_argument("--no-pr", action="store_true", help="do not look up GitHub pull requests")
 
-    parser = argparse.ArgumentParser(prog="git-gardener", description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     p = commands.add_parser("scan", parents=[common], help="show the state of every branch")
     p.add_argument("--json", action="store_true", help="print JSON")
+    commands.add_parser("tree", parents=[common], help="draw the branches as a tree in the terminal")
+    p = commands.add_parser("why", parents=[common], help="explain the advice for one branch")
+    p.add_argument("branch", help="the branch, as shown by scan")
+    p = commands.add_parser("check", parents=[common], help="fail when the health is too low, for scripts and CI")
+    p.add_argument("--min-health", type=int, default=DEFAULT_MIN_HEALTH, metavar="N",
+                   help=f"lowest health that passes, 0 to 100 (default: {DEFAULT_MIN_HEALTH})")
     p = commands.add_parser("report", parents=[common], help="save the state of every branch to a file")
     p.add_argument("-o", "--output", default="gardener-report.html", help=".html, .md, .json or .csv file")
     p = commands.add_parser("clean", parents=[common], help="choose branches and delete them safely")
@@ -2538,6 +2760,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--approve", action="append", default=[], metavar="BRANCH",
                    help="allow deleting this branch despite unmerged or unpushed work (repeatable)")
     p.add_argument("--report", metavar="FILE", help="where to save the cleanup report (.md, .html, .json or .csv)")
+    p = commands.add_parser("undo", parents=[common], help="bring back the branches of a cleanup")
+    p.add_argument("id", nargs="?", help="the cleanup, as listed by history (default: the latest)")
+    p.add_argument("--dry-run", action="store_true", help="show what would come back and stop")
+    p.add_argument("--yes", action="store_true", help="skip the question; covers this computer only")
+    p.add_argument("--remote", action="store_true", help="with --yes, also push branches back to their remote")
     p = commands.add_parser("history", help="list earlier cleanups, or show one")
     p.add_argument("id", nargs="?", help="the entry to show, as listed")
     p.add_argument("-C", dest="repo", default=".", metavar="PATH", help="repository to look in (default: here)")
@@ -2562,12 +2789,18 @@ def main(argv=None) -> int:
             raise GardenerError(f"Cannot write a report to '{output}': use an existing folder and .html, .md, .json or .csv")
         if getattr(args, "save", None) and output.suffix.lower() != ".html":
             raise GardenerError("--save needs a file name that ends in .html")
+        if not 0 <= getattr(args, "min_health", 0) <= 100:
+            raise GardenerError("--min-health must be between 0 and 100.")
         git = Git(args.repo)
         options = dict(bases=args.base, protect=args.protect, stale_days=args.stale_days, dead_days=args.dead_days,
                        fetch=not args.no_fetch, use_prs=not args.no_pr)
         if args.command == "dashboard" and not args.save:
             return serve_dashboard(git, options, args.port, not args.no_open)
+        if args.command == "undo":
+            return undo(git, args, options)
         garden = scan(git, **options)
+        if args.command == "check":
+            return check_health(garden, args.min_health)
         if args.command == "dashboard":
             save_dashboard(output, garden)
             print(f"🌳 Dashboard saved: {output}")
@@ -2577,6 +2810,10 @@ def main(argv=None) -> int:
         if args.command == "report":
             write_report(Path(args.output), garden)
             print(f"📋 Report saved: {args.output}")
+        elif args.command == "tree":
+            print_tree(garden)
+        elif args.command == "why":
+            print_why(garden, args.branch)
         elif args.json:
             print(render_json(garden))
         else:

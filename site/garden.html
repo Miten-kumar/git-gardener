@@ -424,7 +424,7 @@ function tell(title, text) {
   dialog.replaceChildren(el("h2", {}, title), el("p", {}, text), el("footer", {}, button("Close", () => dialog.close(), "primary")));
   if (!dialog.open) dialog.showModal();
 }
-const viewOnly = () => tell("This is a view-only copy", "To change branches, open the live dashboard in the repository: git gardener dashboard");
+const viewOnly = () => tell("This is a view-only copy", "To change branches, open the live dashboard in the repository: garden dashboard");
 
 function drawModes() {
   const { modes, mode } = app.state;
@@ -519,7 +519,7 @@ function repoPage() {
 }
 
 const RESULT = { confirmed: "✅ Confirmed", unsure: "❔ Partly confirmed", failed: "❌ Problems found", unfinished: "❔ Not verified" };
-const KINDS = { cleanup: "Cleanup", rebase: "Rebase", merge: "Merge", forward: "Fast-forward", keep: "Always keep", unkeep: "Stop protecting", create: "New branch", rename: "Rename", tag: "Tag deleted", worktree: "Worktree removed", worktrees: "Leftover worktrees removed", resolve: "Conflicts resolved" };
+const KINDS = { cleanup: "Cleanup", undo: "Undo", rebase: "Rebase", merge: "Merge", forward: "Fast-forward", keep: "Always keep", unkeep: "Stop protecting", create: "New branch", rename: "Rename", tag: "Tag deleted", worktree: "Worktree removed", worktrees: "Leftover worktrees removed", resolve: "Conflicts resolved" };
 
 async function loadHistory() {
   try { app.history = await call("/api/history"); } catch (error) { app.history = { error: error.message }; }

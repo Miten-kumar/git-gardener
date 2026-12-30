@@ -51,6 +51,8 @@ code { font: 12.5px/1.5 ui-monospace, "Cascadia Code", Menlo, Consolas, monospac
 .key button:hover, .key button[aria-pressed=true] { border-color: var(--accent); }
 .key i { width: 12px; height: 12px; border-radius: 4px 0; background: var(--leaf); align-self: center; }
 .key span { grid-column: 2; color: var(--soft); font-size: 13px; line-height: 1.35; }
+pre { margin: 0 0 12px; padding: 10px 12px; overflow-x: auto; border-radius: 8px; background: var(--surface); font: 11.5px/1.55 ui-monospace, "Cascadia Code", Menlo, Consolas, monospace; }
+dl { display: grid; grid-template-columns: auto 1fr; gap: 5px 12px; margin: 0; } dt { font: 12.5px/1.6 ui-monospace, "Cascadia Code", Menlo, Consolas, monospace; white-space: nowrap; } dd { margin: 0; color: var(--soft); }
 iframe { width: 100%; height: 100%; border: 0; display: block; }
 
 @media (max-width: 1100px) { body { grid-template-columns: 300px minmax(0, 1fr); } .body { padding-left: 20px; } }
@@ -73,12 +75,14 @@ iframe { width: 100%; height: 100%; border: 0; display: block; }
       <p>You need Python 3.10+ and Git 2.38+. There are no other packages.</p>
       <div class="command"><code>git clone https://github.com/Miten-kumar/git-gardener.git</code></div>
       <div class="command"><code>cd git-gardener</code></div>
+      <div class="command"><code>mkdir -p ~/.local/bin &amp;&amp; ln -s "$PWD/gitgardener.py" ~/.local/bin/garden</code></div>
+      <p>Now <code>garden</code> works in every repository. If it is not found, open a new terminal.</p>
       <p>Optional: sign in to the GitHub CLI (<code>gh</code>), and it reads your pull requests too.</p>
       <div class="buttons"><button class="go" data-next>Next: scan a repository</button></div></div></li>
 
     <li data-view="scan"><h2><button><span>2</span>Scan a repository</button></h2><div class="body">
-      <p>One command opens the dashboard and starts the scan.</p>
-      <div class="command"><code>python3 gitgardener.py dashboard -C /path/to/repo</code></div>
+      <p>Go to your repository. One command opens the dashboard and starts the scan.</p>
+      <div class="command"><code>garden dashboard</code></div>
       <p>The tree grows while branches are checked. The trunk is your main branch, each labelled limb is one real branch, and older branches sit lower.</p>
       <p>It starts in <b>Suggestion Only</b>, a mode that never changes the repository.</p>
       <div class="buttons"><button class="go" data-go="scan">Watch it grow again</button></div></div></li>
@@ -96,6 +100,8 @@ iframe { width: 100%; height: 100%; border: 0; display: block; }
 
     <li data-view="advice"><h2><button><span>4</span>Get advice</button></h2><div class="body">
       <p>Every branch gets <b>Keep</b>, <b>Review</b> or <b>Safe to delete</b>, with the reason. Safe needs proof that the work reached a base branch, also after a squash or rebase merge.</p>
+      <p>For one branch, ask in the terminal:</p>
+      <div class="command"><code>garden why feature/login</code></div>
       <p>The Advice tab lists what is wrong, why it matters, the risk, and the Git commands.</p>
       <div class="buttons"><button class="go" data-go="advice">Open the advice</button></div></div></li>
 
@@ -107,15 +113,54 @@ iframe { width: 100%; height: 100%; border: 0; display: block; }
     <li data-view="compare"><h2><button><span>6</span>Clean up</button></h2><div class="body">
       <p><b>Manual Cleanup</b> shows a dry run first. You see each command, and unmerged work needs your approval branch by branch.</p>
       <p>Tick <b>Remote copies</b> in the dry run to see the branches leave the tree. Otherwise they still exist on the remote.</p>
-      <p>Then a fresh scan checks that the right branches are gone and nothing else was lost. Every deletion comes with a command that brings the branch back.</p>
+      <p>Then a fresh scan checks that the right branches are gone and nothing else was lost. If you change your mind, this brings the branches back:</p>
+      <div class="command"><code>garden undo</code></div>
       <div class="buttons"><button class="go" data-go="clean">Start a cleanup</button><button class="plain" data-reset>Start over</button></div></div></li>
 
-    <li data-view="history"><h2><button><span>7</span>Maintain your tree</button></h2><div class="body">
+    <li data-view="start"><h2><button><span>7</span>Use the terminal</button></h2><div class="body">
+      <p>Everything also works without the browser. This is the demo repository:</p>
+      <pre tabindex="0" aria-label="Output of garden tree">$ garden tree
+
+🌳 shop   health 40 of 100  ████████░░░░░░░░░░░░
+│
+├── 🌳 chore/build        checked out now
+├── 🌳 hotfix/cart        checked out now
+├── 🌻 feature/profile    it has diverged from its remote copy (1 ahead, 1 behind)
+├── 🌻 feature/dark-mode  it conflicts with origin/main in 1 file
+├── 🌿 feature/payments   active 1 day ago
+├── 🌿 feature/search     active 3 days ago
+├── 🌿 feature/reviews    active 6 days ago
+├── 🍂 fix/typo           safe to delete; merged into origin/main
+├── 🍂 fix/checkout       safe to delete; merged into origin/main
+├── 🍂 chore/deps         safe to delete; merged into origin/main
+├── 🍂 feature/coupons    safe to delete; squash-merged into origin/main; inactive 33 days
+├── 🍂 feature/login      safe to delete; merged into origin/main; inactive 40 days
+├── 🍁 fix/header         deleted on remote; inactive 65 days
+├── 🥀 feature/wishlist   inactive 70 days
+├── 🥀 spike/graphql      inactive 88 days
+├── 🍂 feature/cart       safe to delete; squash-merged into origin/main; deleted on remote; inactive 95 days
+├── 🪵 experiment-ai      inactive 120 days
+├── 🪵 old/redesign       inactive 160 days
+├── 🌳 develop            base branch
+│
+┴ main
+
+6 branches can be removed safely.</pre>
+      <dl>
+        <dt>garden scan</dt><dd>Lists every branch with its condition</dd>
+        <dt>garden clean</dt><dd>Choose, dry run, confirm, delete</dd>
+        <dt>garden undo</dt><dd>Brings back the latest cleanup</dd>
+        <dt>garden report</dt><dd>Saves HTML, Markdown, JSON or CSV</dd>
+      </dl></div></li>
+
+    <li data-view="history"><h2><button><span>8</span>Maintain your tree</button></h2><div class="body">
       <p>Scan now and then. A healthy repository gets the answer “No cleanup required”, and nothing is touched.</p>
-      <div class="command"><code>python3 gitgardener.py scan -C /path/to/repo</code></div>
+      <div class="command"><code>garden tree</code></div>
+      <p>In CI, let the job fail when the health drops too low:</p>
+      <div class="command"><code>garden check --min-health 70</code></div>
       <p>Protect branches that must stay, and look back at earlier cleanups:</p>
       <div class="command"><code>git config --add gardener.protect 'release/*'</code></div>
-      <div class="command"><code>python3 gitgardener.py history -C /path/to/repo</code></div>
+      <div class="command"><code>garden history</code></div>
       <p>The History tab fills up after a cleanup in step 6.</p>
       <div class="buttons"><button class="go" data-go="history">Open the history</button></div></div></li>
   </ol>

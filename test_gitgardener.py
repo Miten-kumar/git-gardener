@@ -948,6 +948,154 @@ class GardenTest(unittest.TestCase):
         self.assertEqual(self.run_cli("clean", "--yes")[0], 2)
         self.assertEqual(self.run_cli("scan", "--base", "nope")[0], 2)
 
+    # undo, and the commands that only look
+
+    def everything(self):
+        """All references here and on the server, and the branch settings."""
+        refs = "for-each-ref", "--format=%(refname) %(objectname)"
+        return self.git(*refs), self.git(*refs, cwd=self.origin), sorted(self.git("config", "--local", "--list").splitlines())
+
+    def test_undo_brings_back_exactly_what_was_deleted(self):
+        self.branch("done")
+        self.merge("done")
+        self.branch("lost", days=50)
+        self.git("push", "-q", "origin", "--delete", "lost")
+        self.git("update-ref", "refs/remotes/origin/lost", "lost")            # a leftover reference
+        self.branch("mine", push=False)
+        before, facts = self.everything(), {k: b.as_dict() for k, b in self.scan().items()}
+        code, out = self.run_cli("clean", "done", "origin/done", "lost", "origin/lost", "mine", "--yes",
+                                 *(f"--approve={n}" for n in ("lost", "origin/lost", "mine")))
+        self.assertIn("5 deleted", out)
+        code, out = self.run_cli("undo", "--yes", "--remote")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.everything(), before)
+        after = {k: b.as_dict() for k, b in self.scan().items()}
+        for name in facts:                        # a deleted reflog does not come back, so activity may look older
+            self.assertEqual((after[name]["status"], after[name]["sha"]), (facts[name]["status"], facts[name]["sha"]))
+        entry = self.last_session()
+        self.assertEqual((entry["kind"], entry["verification"]["result"]), ("undo", "confirmed"))
+        self.assertIn("The remote has its branches again", out)
+        self.assertIn("Nothing to undo", self.run_cli("undo", "--yes")[1])
+
+    def test_undo_needs_consent_and_asks_separately_for_the_remote(self):
+        self.branch("done")
+        self.merge("done")
+        self.run_cli("clean", "--merged", "--scope", "all", "--yes")
+        for args, answers in ((["--dry-run", "--yes"], None), ([], None), ([], ["n", "n"]), ([], ["", ""])):
+            before = self.everything()
+            self.assertIn("Nothing was changed", self.run_cli("undo", *args, answers=answers)[1])
+            self.assertEqual(self.everything(), before)
+        code, out = self.run_cli("undo", "--yes")
+        self.assertEqual(code, 0, out)
+        self.assertIn("Add --remote", out)
+        self.assertTrue(self.exists("done"))
+        self.assertFalse(self.exists("done", remote=True))
+        code, out = self.run_cli("undo", answers=["y"])                       # only the remote copy is left to ask about
+        self.assertEqual(code, 0, out)
+        self.assertTrue(self.exists("done", remote=True))
+
+    def test_undo_never_replaces_a_branch(self):
+        for name in ("one", "two"):
+            self.branch(name)
+            self.merge(name)
+        self.run_cli("clean", "--merged", "--scope", "all", "--yes")
+        self.git("branch", "one", "main~1")
+        self.git("push", "-q", "origin", "main~1:refs/heads/two")
+        code, out = self.run_cli("undo", "--yes", "--remote")
+        self.assertEqual(out.count("another branch has this name now"), 2, out)
+        self.assertEqual(self.git("rev-parse", "one"), self.git("rev-parse", "main~1"))
+        self.assertEqual(self.git("rev-parse", "two", cwd=self.origin), self.git("rev-parse", "main~1"))
+        self.assertTrue(self.exists("two") and self.exists("one", remote=True))
+
+    def test_undo_is_refused_when_a_name_is_taken_in_the_meantime(self):
+        sha = self.branch("feature", push=False)
+        git, other = gg.Git(str(self.repo)), self.git("rev-parse", "main")
+        self.git("branch", "-f", "feature", other)
+        self.git("push", "-q", "origin", "main:refs/heads/feature")
+        self.git("update-ref", "refs/remotes/origin/old", other)
+        for ref, remote, gone in (("refs/heads/feature", None, False), ("refs/remotes/origin/feature", "origin", False),
+                                  ("refs/remotes/origin/old", "origin", True)):
+            b = gg.Branch(ref=ref, name=ref.split("/")[-1], sha=sha, last_commit=0, author="", remote=remote, gone=gone)
+            self.assertTrue(gg.restore_branch(git, b), ref)
+            self.assertEqual(self.git("rev-parse", ref), other)
+        self.assertEqual(self.git("rev-parse", "feature", cwd=self.origin), other)
+
+    def test_undo_says_when_git_has_cleared_out_the_work(self):
+        self.branch("gone", push=False)
+        self.run_cli("clean", "gone", "--approve", "gone", "--yes")
+        self.git("reflog", "expire", "--expire=now", "--all")
+        self.git("gc", "-q", "--prune=now")
+        code, out = self.run_cli("undo", "--yes")
+        self.assertEqual(code, 1)
+        self.assertIn("already cleared out its commits", out)
+        self.assertFalse(self.exists("gone"))
+
+    def test_undo_walks_back_and_refuses_other_entries(self):
+        for name in ("first", "second"):
+            self.branch(name, push=False)
+            self.run_cli("clean", name, "--approve", name, "--yes")
+        oldest = gg.read_history(gg.Git(str(self.repo)))["sessions"][-1]["id"]
+        self.run_cli("undo", "--yes")
+        self.assertEqual((self.exists("first"), self.exists("second")), (False, True))
+        self.assertIn("Only cleanups", self.run_cli("undo", self.last_session()["id"], "--yes")[1])
+        path = self.repo / ".git/gardener/history" / f"{oldest}.json"
+        good = path.read_text()
+        for change in ({"ref": "refs/heads/main"}, {"sha": "--all"}, {"remote": "--upload-pack=x"}, {"upstream": None}):
+            entry = json.loads(good)
+            entry["actions"][0].update(change)
+            path.write_text(json.dumps(entry))
+            code, out = self.run_cli("undo", oldest, "--yes")
+            self.assertEqual(code, 2, change)
+            self.assertIn("cannot be undone automatically", out)
+        path.write_text(good)
+        self.assertEqual(self.run_cli("undo", oldest, "--yes")[0], 0)
+        self.assertTrue(self.exists("first"))
+
+    def test_undo_changes_nothing_when_it_cannot_be_recorded(self):
+        self.branch("risky", push=False)
+        self.run_cli("clean", "risky", "--approve", "risky", "--yes")
+        with mock.patch.object(gg, "save_session", side_effect=gg.GardenerError("disk full")):
+            code, out = self.run_cli("undo", "--yes")
+        self.assertEqual(code, 2)
+        self.assertFalse(self.exists("risky"))
+
+    def test_tree_why_and_check(self):
+        self.branch("done", days=40)
+        self.merge("done")
+        self.branch("busy")
+        before = self.everything()
+        code, out = self.run_cli("tree")
+        lines = out.splitlines()
+        self.assertEqual(code, 0)
+        self.assertLess(next(i for i, l in enumerate(lines) if "busy" in l), next(i for i, l in enumerate(lines) if "done" in l))
+        self.assertIn("safe to delete; merged into origin/main", out)
+        self.assertIn("┴ main", out)
+        code, out = self.run_cli("why", "done")
+        self.assertEqual(code, 0)
+        self.assertIn("done: Safe to delete", out)
+        self.assertIn("done and origin/done", out)
+        self.assertIn("garden clean done", out)
+        self.assertNotIn("Delete it", self.run_cli("why", "origin/busy")[1])
+        self.assertIn("Keep it", self.run_cli("why", "main")[1])
+        code, out = self.run_cli("why", "dnoe")
+        self.assertEqual(code, 2)
+        self.assertIn("Did you mean done?", out)
+        code, out = self.run_cli("check")                                     # 2 of 3 branches are healthy
+        self.assertEqual(code, 1)
+        self.assertIn("health 66 of 100, at least 70 needed", out)
+        self.assertIn("merged and no longer needed: done", out)
+        self.assertEqual(self.run_cli("check", "--min-health", "66")[0], 0)
+        self.assertEqual(self.run_cli("check", "--min-health", "101")[0], 2)
+        self.assertEqual(self.everything(), before)
+
+    def test_garden_command_works_through_a_link(self):
+        link, page = self.tmp / "bin/garden", self.tmp / "tree.html"
+        link.symlink_to(Path(gg.__file__).resolve())
+        done = subprocess.run(["garden", "dashboard", "--save", page], cwd=self.repo, capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("Git Gardener", page.read_text())
+        self.assertIn("usage: garden ", subprocess.run(["garden", "-h"], capture_output=True, text=True).stdout)
+
     # dashboard
 
     def dashboard(self, mode="manual"):
