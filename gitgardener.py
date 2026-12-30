@@ -3,6 +3,12 @@
 
 from __future__ import annotations
 
+import sys
+
+SETUP = "https://github.com/Miten-kumar/git-gardener#install-python-and-git"
+if sys.version_info < (3, 10):                            # say so before anything newer is used
+    sys.exit(f"Git Gardener needs Python 3.10 or newer, and this is {sys.version.split()[0]}.\nHow to install it: {SETUP}")
+
 import argparse
 import contextlib
 import copy
@@ -20,7 +26,6 @@ import shlex
 import shutil
 import stat
 import subprocess
-import sys
 import sysconfig
 import tempfile
 import threading
@@ -43,6 +48,7 @@ MAX_BASE_COMMITS = 20_000
 MAX_BRANCH_COMMITS = 500
 PR_LIMIT = 1000
 NETWORK_TIMEOUT = 120
+OLDEST_GIT = (2, 38)                                      # the first with `git merge-tree --write-tree`
 
 STATUS = {
     # status: (icon, title, ANSI colour)
@@ -63,6 +69,17 @@ class GardenerError(Exception):
 # --------------------------------------------------------------------------- git
 
 
+def check_git() -> None:
+    try:
+        text = subprocess.run(["git", "--version"], capture_output=True, encoding="utf-8", errors="replace").stdout
+    except OSError:
+        raise GardenerError(f"Git is not installed, or this terminal cannot find it.\nHow to install it: {SETUP}\n"
+                            "If you installed it just now, open a new terminal.")
+    found = re.search(r"(\d+)\.(\d+)[\w.]*", text)
+    if found and (int(found[1]), int(found[2])) < OLDEST_GIT:
+        raise GardenerError(f"Git {'.'.join(map(str, OLDEST_GIT))} or newer is needed, and this is {found[0]}.\nHow to update it: {SETUP}")
+
+
 class Git:
     def __init__(self, path: str):
         self.path = path
@@ -81,7 +98,7 @@ class Git:
         try:
             proc = subprocess.run(
                 ["git", "-C", self.path, *args],
-                input=stdin, capture_output=True, text=True, errors="replace",
+                input=stdin, capture_output=True, encoding="utf-8", errors="replace",
                 env={**self.env, **(env or {})}, timeout=timeout,
             )
         except FileNotFoundError:
@@ -268,7 +285,8 @@ def load_prs(git: Git, warnings: list[str]) -> dict[str, list[dict]] | None:
 
     def gh(*args: str) -> str:
         try:
-            proc = subprocess.run(["gh", *args], cwd=git.path, capture_output=True, text=True, timeout=NETWORK_TIMEOUT)
+            proc = subprocess.run(["gh", *args], cwd=git.path, capture_output=True, encoding="utf-8", errors="replace",
+                                  timeout=NETWORK_TIMEOUT)
         except (OSError, subprocess.TimeoutExpired) as error:
             raise GardenerError(str(error))
         if proc.returncode:
@@ -995,7 +1013,7 @@ def find_repo(text: str) -> tuple[Git | None, str, list[str]]:
     try:
         git = Git(str(path))
     except GardenerError:
-        asked = subprocess.run(["git", "-C", str(path), "rev-parse", "--git-dir"], capture_output=True, text=True,
+        asked = subprocess.run(["git", "-C", str(path), "rev-parse", "--git-dir"], capture_output=True, encoding="utf-8",
                                errors="replace", env={**os.environ, "LC_ALL": "C"})
         if "dubious ownership" in asked.stderr:
             raise GardenerError(f"Git does not open {path}, because it belongs to another user of this computer.")
@@ -3068,11 +3086,13 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv=None) -> int:
+    for stream in (sys.stdout, sys.stderr):               # a console without emoji must not stop the tool
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
     args = build_parser().parse_args(argv)
     try:
+        check_git()
         if not args.command:
-            if not shutil.which("git"):
-                raise GardenerError("Git is not installed, or not on PATH.")
             return serve_dashboard(None, {}, 0, True)
         if args.command == "history":
             print_history(Git(args.repo), args.id)
@@ -3091,7 +3111,7 @@ def main(argv=None) -> int:
         try:
             git = Git(args.repo)
         except GardenerError:
-            if not choose or not shutil.which("git"):
+            if not choose:
                 raise
             git = None                                    # not in a repository, so let the page ask for one
         options = dict(bases=args.base, protect=args.protect, stale_days=args.stale_days, dead_days=args.dead_days,

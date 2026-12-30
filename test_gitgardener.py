@@ -4,6 +4,7 @@ import io
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -1298,6 +1299,40 @@ class GardenTest(unittest.TestCase):
         for method, path, headers in (("GET", "/", {}), ("GET", "/api/state", {}), ("POST", "/api/clean", {}),
                                       ("GET", "/api/state", {**good, "Host": "evil.test"})):
             self.assertEqual(self.ask(port, method, path, **headers)[0], 403, path)
+
+    # setup problems
+
+    def test_git_that_is_missing_or_too_old(self):
+        folder = self.tmp / "old-git"
+        folder.mkdir()
+        for version, code in (("git version 2.34.1", 2), ("git version 2.37.0.windows.1", 2), ("git version 1.9", 2), (None, 2)):
+            if version:
+                (folder / "git").write_text(f"#!/bin/sh\necho '{version}'\n")
+                (folder / "git").chmod(0o755)
+            else:
+                (folder / "git").unlink()
+            done = subprocess.run([sys.executable, gg.__file__, "tree"], cwd=self.repo, env={**os.environ, "PATH": str(folder)},
+                                  capture_output=True, text=True)
+            self.assertEqual(done.returncode, code)
+            self.assertIn("2.38 or newer" if version else "Git is not installed", done.stderr)
+            self.assertIn("#install-python-and-git", done.stderr)
+            self.assertNotIn("Traceback", done.stderr)
+        for version in ("git version 2.38.0", "git version 2.39.5 (Apple Git-154)", "git version 3.0.1", "something else"):
+            with mock.patch("gitgardener.subprocess.run", return_value=mock.Mock(stdout=version)):
+                gg.check_git()
+
+    def test_python_that_is_too_old(self):
+        code = ("import sys, runpy; sys.version_info = (3, 9, 6); sys.version = '3.9.6 (default)'; "
+                f"runpy.run_path({gg.__file__!r}, run_name='__main__')")
+        done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("needs Python 3.10 or newer, and this is 3.9.6", done.stderr)
+        self.assertNotIn("Traceback", done.stderr)
+
+    def test_a_console_without_emoji(self):
+        env = {**os.environ, "PYTHONIOENCODING": "cp1252", "PYTHONUTF8": "0"}
+        done = subprocess.run([sys.executable, gg.__file__, "tree", "--no-pr"], cwd=self.repo, env=env, capture_output=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
 
     # choosing a repository
 

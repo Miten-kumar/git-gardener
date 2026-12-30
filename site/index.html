@@ -40,6 +40,8 @@ li h2 span { color: var(--soft); font-variant-numeric: tabular-nums; font-weight
 li h2 button[aria-expanded=true] { background: var(--raised); box-shadow: inset 4px 0 var(--accent); }
 .body { padding: 6px 20px 18px 46px; background: var(--raised); box-shadow: inset 4px 0 var(--accent); font-size: 14px; }
 .body p { margin: 0 0 10px; }
+details { margin: 0 0 10px; padding: 0 10px; border: 1px solid var(--line); border-radius: 9px; } summary { cursor: pointer; padding: 6px 0; font-weight: 500; }
+details p { overflow-wrap: anywhere; }
 .command { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; margin: 0 0 10px; }
 code { font: 12.5px/1.5 ui-monospace, "Cascadia Code", Menlo, Consolas, monospace; }
 .command code { overflow-wrap: anywhere; align-self: stretch; padding: 7px 10px; border-radius: 7px; background: var(--surface); }
@@ -71,22 +73,52 @@ iframe { width: 100%; height: 100%; border: 0; display: block; }
   <h1>See your Git branches as a living tree</h1>
   <p>This is the real dashboard on a demo repository. Everything runs in your browser on recorded scans, so you can prune freely.</p>
   <ol>
-    <li data-view="start"><h2><button><span>1</span>Install</button></h2><div class="body">
-      <p>You need Python 3.10+ and Git 2.38+. There are no other packages.</p>
+    <li data-view="start"><h2><button><span>1</span>Install Python and Git</button></h2><div class="body">
+      <p>You need Python 3.10+ and Git 2.38+. Check what you have (on Windows, <code>python --version</code>):</p>
+      <div class="command"><code>python3 --version</code></div>
+      <div class="command"><code>git --version</code></div>
+      <p>Both new enough? Go to the next step. Otherwise choose your system:</p>
+      <details data-os="Windows"><summary>Windows</summary>
+        <p>In PowerShell:</p>
+        <div class="command"><code>winget install 9NQ7512CXL7T -e</code></div>
+        <div class="command"><code>winget install --id Git.Git -e --source winget</code></div>
+        <p>The first one is the official Python install manager. It downloads Python the first time you run <code>python</code>.</p></details>
+      <details data-os="Mac"><summary>macOS</summary>
+        <p>With <a href="https://brew.sh">Homebrew</a>:</p>
+        <div class="command"><code>brew install python git</code></div>
+        <p>The Python that comes with macOS is often too old.</p></details>
+      <details data-os="Linux"><summary>Ubuntu, Debian</summary>
+        <div class="command"><code>sudo apt update</code></div>
+        <div class="command"><code>sudo apt install python3 git</code></div>
+        <p>On Ubuntu 22.04, Git is too old. Add this source first, then run the two lines above:</p>
+        <div class="command"><code>sudo add-apt-repository ppa:git-core/ppa</code></div></details>
+      <details><summary>Fedora, Arch</summary>
+        <div class="command"><code>sudo dnf install python3 git</code></div>
+        <div class="command"><code>sudo pacman -S python git</code></div></details>
+      <p>Then open a new terminal and check both versions again.</p>
+      <div class="buttons"><button class="go" data-next>Next: start Git Gardener</button></div></div></li>
+
+    <li data-view="start"><h2><button><span>2</span>Start Git Gardener</button></h2><div class="body">
       <div class="command"><code>git clone https://github.com/Miten-kumar/git-gardener.git</code></div>
       <div class="command"><code>cd git-gardener</code></div>
       <div class="command"><code>python3 gitgardener.py</code></div>
-      <p>That is all. Your browser opens and asks for a repository.</p>
+      <p>On Windows, the last line is <code>python gitgardener.py</code>. There is nothing else to install. Your browser opens and asks for a repository.</p>
       <p>Optional: sign in to the GitHub CLI (<code>gh</code>), and it reads your pull requests too.</p>
+      <details><summary>It does not work?</summary>
+        <p><b>Command not found:</b> install Python or Git as in step 1, then open a new terminal. On Windows, use <code>python</code> or <code>py</code>, not <code>python3</code>.</p>
+        <p><b>Newer version needed:</b> update it as in step 1.</p>
+        <p><b>Can't open file gitgardener.py:</b> run <code>cd git-gardener</code> first.</p>
+        <p><b>Folder already exists:</b> you have it already. Run <code>cd git-gardener</code>, then <code>git pull</code>.</p>
+        <p><b>No browser opens:</b> copy the whole link from the terminal into your browser.</p></details>
       <div class="buttons"><button class="go" data-next>Next: choose a repository</button></div></div></li>
 
-    <li data-view="scan"><h2><button><span>2</span>Choose a repository</button></h2><div class="body">
+    <li data-view="scan"><h2><button><span>3</span>Choose a repository</button></h2><div class="body">
       <p>Paste the path of a repository, or click through your folders to it. Git Gardener checks that it is a real Git repository, then scans it. If the path is wrong, it says why.</p>
       <p>The tree grows while branches are checked. The trunk is your main branch, each labelled limb is one real branch, and older branches sit lower.</p>
       <p>It starts in <b>Suggestion Only</b>, a mode that never changes the repository.</p>
       <div class="buttons"><button class="go" data-go="scan">Watch it grow again</button></div></div></li>
 
-    <li data-view="start"><h2><button><span>3</span>Read the tree</button></h2><div class="body">
+    <li data-view="start"><h2><button><span>4</span>Read the tree</button></h2><div class="body">
       <p>The colour of a limb tells you its condition. Choose one to find it on the tree.</p>
       <div class="key">
         <button data-go="show" data-group="healthy" style="--leaf:#4fa845"><i></i><b>Healthy</b><span>In use or protected</span></button>
@@ -97,23 +129,23 @@ iframe { width: 100%; height: 100%; border: 0; display: block; }
       </div>
       <p>In the list, open a branch and choose Compare to see its commits.</p></div></li>
 
-    <li data-view="advice"><h2><button><span>4</span>Get advice</button></h2><div class="body">
+    <li data-view="advice"><h2><button><span>5</span>Get advice</button></h2><div class="body">
       <p>Every branch gets <b>Keep</b>, <b>Review</b> or <b>Safe to delete</b>, with the reason. Safe needs proof that the work reached a base branch, also after a squash or rebase merge.</p>
       <p>The Advice tab lists what is wrong, why it matters, the risk, and the Git commands.</p>
       <div class="buttons"><button class="go" data-go="advice">Open the advice</button></div></div></li>
 
-    <li data-view="compare"><h2><button><span>5</span>Preview the cleanup</button></h2><div class="body">
+    <li data-view="compare"><h2><button><span>6</span>Preview the cleanup</button></h2><div class="body">
       <p>Before anything is deleted, compare the tree now with the tree after the cleanup. Drag the line between them.</p>
       <p>Tick or untick branches in the list, and the preview follows.</p>
       <div class="buttons"><button class="go" data-go="compare">Compare before and after</button></div></div></li>
 
-    <li data-view="compare"><h2><button><span>6</span>Clean up</button></h2><div class="body">
+    <li data-view="compare"><h2><button><span>7</span>Clean up</button></h2><div class="body">
       <p><b>Manual Cleanup</b> shows a dry run first. You see each command, and unmerged work needs your approval branch by branch.</p>
       <p>Tick <b>Remote copies</b> in the dry run to see the branches leave the tree. Otherwise they still exist on the remote.</p>
       <p>Then a fresh scan checks that the right branches are gone and nothing else was lost. If you change your mind, <code>garden undo</code> brings the branches back.</p>
       <div class="buttons"><button class="go" data-go="clean">Start a cleanup</button><button class="plain" data-reset>Start over</button></div></div></li>
 
-    <li data-view="start"><h2><button><span>7</span>Use the terminal</button></h2><div class="body">
+    <li data-view="start"><h2><button><span>8</span>Use the terminal</button></h2><div class="body">
       <p>Optional: everything also works without the browser. Run this once inside the <code>git-gardener</code> folder:</p>
       <div class="command"><code>mkdir -p ~/.local/bin &amp;&amp; ln -sfn "$PWD/gitgardener.py" ~/.local/bin/garden</code></div>
       <p>Now <code>garden</code> works in every repository. If it is not found, open a new terminal. This is the demo repository:</p>
@@ -153,7 +185,7 @@ iframe { width: 100%; height: 100%; border: 0; display: block; }
         <dt>garden report</dt><dd>Saves HTML, Markdown, JSON or CSV</dd>
       </dl></div></li>
 
-    <li data-view="history"><h2><button><span>8</span>Maintain your tree</button></h2><div class="body">
+    <li data-view="history"><h2><button><span>9</span>Maintain your tree</button></h2><div class="body">
       <p>Scan now and then. A healthy repository gets the answer “No cleanup required”, and nothing is touched.</p>
       <div class="command"><code>garden tree</code></div>
       <p>If a branch and its remote copy have drifted apart, bring them together. It asks first and never pushes:</p>
@@ -163,7 +195,7 @@ iframe { width: 100%; height: 100%; border: 0; display: block; }
       <p>Protect branches that must stay, and look back at earlier cleanups:</p>
       <div class="command"><code>git config --add gardener.protect 'release/*'</code></div>
       <div class="command"><code>garden history</code></div>
-      <p>The History tab fills up after a cleanup in step 6.</p>
+      <p>The History tab fills up after a cleanup in step 7.</p>
       <div class="buttons"><button class="go" data-go="history">Open the history</button></div></div></li>
   </ol>
 </main>
@@ -195,7 +227,9 @@ for (const button of document.querySelectorAll("[data-go]")) button.onclick = ()
   show(button.dataset.go, button.dataset.group);
   if (small.matches) garden.scrollIntoView({ behavior: "smooth" });
 };
-document.querySelector("[data-next]").onclick = () => open(steps[1]);
+for (const next of document.querySelectorAll("[data-next]")) next.onclick = () => open(steps[steps.indexOf(next.closest("li")) + 1]);
+const yours = ["Windows", "Mac", "Linux"].find(os => navigator.userAgent.includes(os) && !/Android|iPhone|iPad/.test(navigator.userAgent));
+if (yours) document.querySelector(`[data-os=${yours}]`).open = true;
 document.querySelector("[data-reset]").onclick = () => { garden.src = "garden.html"; if (small.matches) garden.scrollIntoView({ behavior: "smooth" }); };
 for (const box of document.querySelectorAll(".command")) {
   const copy = Object.assign(document.createElement("button"), { textContent: "Copy" });

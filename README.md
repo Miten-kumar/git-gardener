@@ -27,15 +27,82 @@ python3 -m http.server 8000 --bind 127.0.0.1 -d site    # then open http://127.0
 
 ## Quick start
 
+### Install Python and Git
+
+You need Python 3.10 or newer and Git 2.38 or newer. Check what you have:
+
+```bash
+python3 --version      # on Windows: python --version
+git --version
+```
+
+If both show a new enough version, go to [Start Git Gardener](#start-git-gardener). Otherwise install them for your system.
+
+**Windows** (in PowerShell)
+
+```powershell
+winget install 9NQ7512CXL7T -e
+winget install --id Git.Git -e --source winget
+```
+
+The first line installs the official Python install manager, which downloads Python itself the first time you run `python`. Without `winget`, use the downloads from [python.org](https://www.python.org/downloads/) and [git-scm.com](https://git-scm.com/install/windows).
+
+**macOS** (with [Homebrew](https://brew.sh))
+
+```bash
+brew install python git
+```
+
+Without Homebrew, use the installer from [python.org](https://www.python.org/downloads/), and run `xcode-select --install` for Git. The `python3` that comes with macOS is often too old.
+
+**Ubuntu and Debian**
+
+```bash
+sudo apt update
+sudo apt install python3 git
+```
+
+Ubuntu 22.04 has an older Git, so add the Git team's own package source there:
+
+```bash
+sudo add-apt-repository ppa:git-core/ppa
+sudo apt update
+sudo apt install git
+```
+
+Ubuntu 20.04 and Debian 11 are too old, because their Python is older than 3.10.
+
+**Fedora**: `sudo dnf install python3 git`. **Arch**: `sudo pacman -S python git`.
+
+Then **open a new terminal** and check both versions again.
+
+### Start Git Gardener
+
 ```bash
 git clone https://github.com/Miten-kumar/git-gardener.git
 cd git-gardener
-python3 gitgardener.py
+python3 gitgardener.py      # on Windows: python gitgardener.py
 ```
 
 Your browser opens. Paste the path of a repository, or click through your folders and choose one. Git Gardener checks that it is a real Git repository with branches, then scans it and grows the tree. If something is wrong with the path, it says what. To look at another repository, choose **Change repository**.
 
-It starts in Suggestion Only mode, which never changes your repository. Stop it with Ctrl+C in the terminal. On Windows, use `python` instead of `python3`.
+It starts in Suggestion Only mode, which never changes your repository. Stop it with Ctrl+C in the terminal.
+
+### If something goes wrong
+
+| What you see | What to do |
+|---|---|
+| `python3: command not found` | Install Python as shown above, then open a new terminal |
+| On Windows, `python3` or `python` is not found | Use `python`, not `python3`. If that fails too, try `py gitgardener.py`, or install Python as shown above and open a new terminal |
+| `git: command not found`, or `Git is not installed` | Install Git as shown above, then open a new terminal |
+| `needs Python 3.10 or newer` | Install a newer Python. On macOS, run `brew install python` and open a new terminal |
+| `Git 2.38 or newer is needed` | Update Git. On Ubuntu 22.04, use the extra package source above |
+| `can't open file ... gitgardener.py` | You are in another folder. Run `cd git-gardener` first |
+| `destination path 'git-gardener' already exists` | You have it already. Run `cd git-gardener`, then `git pull` to update it |
+| The browser does not open | Copy the whole link from the terminal into your browser |
+| `Open the link that git-gardener printed in the terminal` | The link was not complete. Copy it with everything after `token=` |
+
+Git Gardener is developed and tested on Linux. It is written to run on macOS and Windows too, but has not been tested there yet.
 
 ### Optional: use it in the terminal
 
@@ -238,7 +305,7 @@ A scan of 1,500 branches takes about 11 seconds on an 8-core computer.
 |---|---|
 | `gitgardener.py` | Scanner, rules, cleanup, verification, command line and local server |
 | `dashboard.html` | The 3D tree and the dashboard |
-| `test_gitgardener.py` | 93 tests, run against real temporary Git repositories |
+| `test_gitgardener.py` | 96 tests, run against real temporary Git repositories |
 | `site/` | The demo website. `python3 site/build.py` records it again after a change to the tool |
 | `vercel.json` | Tells Vercel to publish `site/` as it is, with no build |
 | `docs/` | Screenshot and a view-only copy made with `--save` |
