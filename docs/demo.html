@@ -1,0 +1,1346 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Git Gardener</title>
+<style nonce="">
+:root {
+  color-scheme: light dark;
+  --sky-top: light-dark(#a9cbd6, #0c1720); --sky-low: light-dark(#e6ecdd, #22332f);
+  --surface: light-dark(#fbfcf8, #141d1c); --raised: light-dark(#eef2e9, #1f2b29);
+  --line: light-dark(#d3dccd, #32413d); --ink: light-dark(#1a2a21, #e5ece5);
+  --soft: light-dark(#51625a, #a3b3ab); --accent: light-dark(#1c6b40, #7fcf9b);
+  --on-accent: light-dark(#ffffff, #0e1a14); --warn: light-dark(#9a3412, #f4a27a);
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; margin: 0; }
+body { display: grid; grid-template-columns: minmax(0, 1fr) 420px; color: var(--ink); background: var(--surface);
+  font: 15px/1.45 Seravek, "Gill Sans Nova", Ubuntu, Calibri, "Segoe UI", "Source Sans Pro", sans-serif; }
+button { font: inherit; color: inherit; cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+#scene { position: relative; overflow: hidden; background: linear-gradient(var(--sky-top), var(--sky-low) 78%); }
+#scene canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+#scene canvas.over { cursor: pointer; }
+#scene canvas:active { cursor: grabbing; }
+#heading { position: absolute; left: 28px; top: 24px; right: 28px; pointer-events: none; }
+h1 { font-size: 30px; line-height: 1.15; margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+#summary { margin: 4px 0 0; font-size: 15px; max-width: 30ch; }
+#health { margin-top: 12px; width: 190px; font-size: 14px; }
+#health span { display: block; }
+#health #score { font-size: 42px; line-height: 1.1; font-weight: 600; font-variant-numeric: tabular-nums; }
+#meter { height: 8px; margin: 8px 0 4px; border-radius: 4px; background: light-dark(#ffffff99, #ffffff26); overflow: hidden; }
+#meter i { display: block; height: 100%; background: var(--accent); border-radius: 4px; transition: width 1.2s; }
+#tip { position: absolute; display: grid; padding: 8px 12px; border-radius: 10px; background: var(--surface); font-size: 13px; pointer-events: none; z-index: 3; max-width: 260px; overflow-wrap: anywhere; box-shadow: 0 4px 16px rgb(8 16 14 / .18); }
+#tip b { font-size: 14px; font-weight: 600; }
+#split { position: absolute; top: 0; bottom: 0; left: 50%; width: 44px; margin-left: -22px; cursor: ew-resize; touch-action: none; z-index: 2; }
+#split::before { content: ""; position: absolute; left: 21px; top: 0; bottom: 0; width: 2px; background: var(--surface); }
+#split::after { content: "‹ ›"; position: absolute; left: 4px; top: 50%; width: 36px; height: 36px; margin-top: -18px; border-radius: 50%; background: var(--surface); display: grid; place-items: center; font-weight: 600; }
+#split span { position: absolute; top: 24px; padding: 3px 12px; border-radius: 10px; background: var(--surface); white-space: nowrap; font-size: 14px; }
+#split-left { right: 34px; } #split-right { left: 34px; }
+#labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.label { position: absolute; left: 0; top: 0; padding: 1px 8px; border-radius: 10px; font-size: 13px; white-space: nowrap;
+  background: var(--surface); opacity: 0; transition: opacity .2s; }
+.label.on { opacity: .92; } .label.hot { background: var(--accent); color: var(--on-accent); opacity: 1; z-index: 1; }
+#stage { position: absolute; z-index: 3; left: 50%; bottom: 28px; transform: translateX(-50%); display: grid; gap: 8px; justify-items: center;
+  width: min(600px, calc(100% - 32px)); text-align: center; }
+#progress { width: min(420px, 100%); padding: 12px 16px; border-radius: 12px; background: var(--surface); }
+#bar { height: 6px; margin-top: 8px; border-radius: 3px; background: var(--raised); overflow: hidden; }
+#bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .3s; }
+#views { display: flex; padding: 4px; border-radius: 12px; background: var(--surface); }
+#views button { border: 0; background: none; padding: 9px 16px; border-radius: 9px; white-space: nowrap; }
+#views button[aria-pressed=true] { background: var(--accent); color: var(--on-accent); }
+#note { font-size: 13px; padding: 2px 10px; border-radius: 10px; background: var(--surface); }
+
+#panel { display: flex; flex-direction: column; min-height: 0; height: 100vh; height: 100dvh; border-left: 1px solid var(--line); }
+#modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 14px 16px 0; }
+#modes button { display: grid; gap: 4px; align-content: space-between; text-align: left; border: 1px solid var(--line); background: none; border-radius: 10px; padding: 8px 9px; }
+#modes b { font-size: 13px; font-weight: 600; line-height: 1.25; }
+#modes button[aria-checked=true] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: var(--raised); }
+#modes button[aria-disabled=true] { border-style: dashed; color: var(--soft); opacity: 1; }
+.badge { justify-self: start; font-size: 11.5px; padding: 1px 7px; border-radius: 8px; background: var(--raised); color: var(--accent); }
+#modes [aria-checked=true] .badge { background: var(--accent); color: var(--on-accent); } #modes [aria-disabled=true] .badge { color: var(--warn); }
+#about { margin: 0; padding: 6px 16px 0; font-size: 12.5px; color: var(--soft); min-height: 42px; }
+#tabs { display: flex; gap: 2px; padding: 4px 12px 0; border-bottom: 1px solid var(--line); }
+#tabs button { border: 0; background: none; padding: 8px 9px; border-bottom: 3px solid transparent; color: var(--soft); white-space: nowrap; }
+#tabs button[aria-selected=true] { color: var(--ink); border-color: var(--accent); }
+#branches { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+#page { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px; font-size: 14px; }
+#page p { margin: 0 0 8px; } #page h3 { margin: 18px 0 6px; font-size: 15px; font-weight: 600; } #page ul { margin: 0; padding: 0; list-style: none; }
+#page dl, .more dl { display: grid; grid-template-columns: fit-content(48%) minmax(0, 1fr); gap: 3px 12px; margin: 0 0 10px; } #page dt { color: var(--soft); } #page dd { margin: 0; overflow-wrap: anywhere; }
+#page li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+#page .plain { padding: 5px 11px; } #page table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+#page th, #page td { text-align: right; font-weight: 400; padding: 5px 0 5px 8px; border-bottom: 1px solid var(--line); } #page th:first-child { text-align: left; padding-left: 0; } #page thead th { color: var(--soft); }
+#page form { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; } #page form label { display: grid; gap: 3px; font-size: 13px; } #page form input { width: 96px; }
+.card { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin-bottom: 10px; } .card.urgent { border-color: var(--warn); }
+.card h3 { margin: 0 0 6px !important; } .card .advice { display: inline-block; margin: 0 0 8px; }
+summary { cursor: pointer; padding: 6px 0; } details { margin: 4px 0; }
+.command { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; align-items: center; padding: 6px 0; }
+.command code { overflow-x: auto; white-space: pre; padding: 6px 9px; border-radius: 7px; background: var(--raised); font-size: 12.5px; }
+.command .plain { padding: 4px 10px; font-size: 13px; } .command .why { grid-column: 1 / -1; }
+.tools { display: flex; flex-wrap: wrap; gap: 6px; } .more .tools { margin-top: 10px; } .more .tools .plain { margin: 0; padding: 5px 10px; }
+.states { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 10px; } .states span { padding: 1px 8px; border-radius: 8px; background: var(--raised); }
+input[type=text], input[type=number], textarea { font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; }
+#groups { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; padding: 12px 16px 8px; }
+#groups button { border-top-width: 4px !important; }
+#groups .healthy { border-top-color: #4fa845; } #groups .attention { border-top-color: #dfc02a; } #groups .merged { border-top-color: #cf6f2b; } #groups .dry { border-top-color: #8a6a4c; } #groups .fallen { border-top-color: #a4552e; }
+#groups button { text-align: left; border: 1px solid var(--line); background: none; border-radius: 10px; padding: 7px 7px 8px; }
+#groups button[aria-pressed=true] { border-color: var(--accent); background: var(--raised); }
+#groups b { display: block; font-size: 23px; line-height: 1.1; font-weight: 600; }
+#groups span { font-size: 12.5px; white-space: nowrap; }
+#pickbar { display: flex; justify-content: space-between; align-items: center; min-height: 32px; padding: 0 16px 4px; font-size: 13px; color: var(--soft); }
+#bulk { border: 0; background: none; color: var(--accent); padding: 6px 0; text-decoration: underline; text-underline-offset: 3px; }
+#list { flex: 1; min-height: 0; overflow-y: auto; margin: 0; padding: 0 8px 12px; list-style: none; }
+#list li { border-radius: 10px; } #list li.hot { background: var(--raised); }
+.row { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: start; }
+.advice { margin: 10px 8px 0 0; padding: 2px 8px; border-radius: 8px; font-size: 12px; background: var(--raised); white-space: nowrap; }
+.advice.delete { background: var(--accent); color: var(--on-accent); } .advice.review { color: var(--warn); }
+.row input { width: 18px; height: 18px; margin: 13px 0 0 8px; accent-color: var(--accent); }
+.row button { border: 0; background: none; text-align: left; padding: 9px 8px; min-width: 0; }
+.name { display: block; overflow-wrap: anywhere; font-weight: 500; }
+.why { display: block; font-size: 13px; color: var(--soft); }
+.risk { color: var(--warn); }
+.more { margin: 0 8px 0 36px; padding: 0 0 12px; font-size: 13px; }
+.more .plain { margin-top: 10px; padding: 7px 12px; }
+.more dt { color: var(--soft); } .more dd { margin: 0; overflow-wrap: anywhere; }
+a { color: var(--accent); }
+#warnings { padding: 0 16px; font-size: 13px; color: var(--soft); max-height: 90px; overflow-y: auto; }
+#warnings p { margin: 0 0 8px; }
+#actions { display: flex; gap: 8px; padding: 12px 16px 16px; border-top: 1px solid var(--line); }
+.primary, .plain { border-radius: 10px; padding: 10px 16px; border: 1px solid var(--line); background: none; }
+.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+#prune { flex: 1; } button:disabled { opacity: .5; cursor: not-allowed; }
+
+dialog { width: min(560px, calc(100vw - 32px)); max-height: calc(100dvh - 48px); overflow-y: auto; padding: 24px; color: var(--ink);
+  background: var(--surface); border: 1px solid var(--line); border-radius: 14px; }
+dialog::backdrop { background: rgb(8 16 14 / .5); }
+dialog h2 { margin: 0 0 8px; font-size: 21px; font-weight: 600; } dialog h3 { margin: 20px 0 4px; font-size: 15px; }
+dialog p { margin: 0 0 8px; } dialog ul { margin: 0; padding: 0; list-style: none; }
+dialog li { padding: 6px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+dialog label { display: grid; grid-template-columns: 26px minmax(0, 1fr); } dialog input[type=checkbox], dialog input[type=radio] { width: 17px; height: 17px; margin: 2px 0 0; accent-color: var(--accent); }
+dialog input[type=text], dialog textarea { width: 100%; } dialog textarea { margin-top: 8px; font: 12.5px/1.5 ui-monospace, monospace; white-space: pre; }
+dialog fieldset { border: 1px solid var(--line); border-radius: 10px; margin: 0 0 12px; padding: 8px 14px 12px; } dialog legend { font-weight: 600; padding: 0 4px; overflow-wrap: anywhere; } dialog fieldset label { padding: 4px 0; }
+dialog pre { overflow: auto; max-height: 50vh; padding: 12px; border-radius: 8px; background: var(--raised); font-size: 12.5px; }
+dialog table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-variant-numeric: tabular-nums; }
+dialog th, dialog td { text-align: right; padding: 6px 0; border-bottom: 1px solid var(--line); font-weight: 400; } dialog tbody th { text-align: left; }
+dialog thead th { color: var(--soft); font-size: 13px; } dialog details { margin: 8px 0; } dialog summary { cursor: pointer; padding: 6px 0; }
+dialog footer { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
+
+@media (max-width: 820px) {
+  html, body { height: auto; } body { display: block; }
+  #scene { height: 68vh; height: 68svh; } #heading { left: 16px; top: 14px; right: 16px; } h1 { font-size: 23px; } #summary { font-size: 14px; max-width: 19ch; }
+  #health #score { font-size: 28px; } #health { margin-top: 6px; } #views button { padding: 9px 11px; } #split span { top: auto; bottom: 128px; }
+  #scene canvas { touch-action: pan-y; } #stage { bottom: 14px; } #panel { height: auto; border-left: 0; } #list, #page { overflow: visible; }
+  #actions { position: sticky; bottom: 0; background: var(--surface); }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<main id="scene">
+  <canvas aria-label="3D tree of the repository. Every limb is a branch; the list beside it has the same information." role="img"></canvas>
+  <div id="labels" aria-hidden="true"></div>
+  <header id="heading"><h1 id="repo">Git Gardener</h1>
+    <div id="health" hidden><span id="score"></span><span>Tree health, out of 100</span><div id="meter"><i></i></div><span id="gain"></span></div>
+    <p id="summary" aria-live="polite"></p></header>
+  <div id="split" role="slider" tabindex="0" aria-label="Compare before and after" aria-valuemin="5" aria-valuemax="95" aria-valuenow="50" hidden><span id="split-left"></span><span id="split-right"></span></div>
+  <div id="tip" aria-hidden="true" hidden></div>
+  <div id="stage">
+    <div id="progress"><span id="step">Starting the scan</span><div id="bar"><i></i></div></div>
+    <span id="note" hidden></span>
+    <div id="views" role="group" aria-label="Tree view" hidden>
+      <button data-view="left" aria-pressed="true">Now</button><button data-view="compare" aria-pressed="false">Compare</button><button data-view="right" aria-pressed="false">After cleanup</button>
+    </div>
+  </div>
+</main>
+<aside id="panel" aria-label="Branches and advice">
+  <div id="modes" role="radiogroup" aria-label="Cleanup mode" hidden></div>
+  <p id="about"></p>
+  <div id="tabs" role="tablist" aria-label="Sections"></div>
+  <div id="page" hidden></div>
+  <div id="branches">
+  <div id="groups" role="group" aria-label="Filter branches"></div>
+  <div id="pickbar"><span id="chosen"></span><button id="bulk" hidden></button></div>
+  <ul id="list"></ul>
+  <div id="warnings"></div>
+  </div>
+  <div id="actions"><button id="prune" class="primary" disabled>Choose branches to prune</button><button id="again" class="plain">Scan again</button></div>
+</aside>
+<dialog id="dialog"></dialog>
+
+<script nonce="">
+"use strict";
+const BOOT = {"data": {"mode": "suggest", "modes": {"suggest": {"title": "Suggestion Only", "available": true, "about": "Looks and advises. It never changes the repository, and does not even fetch."}, "manual": {"title": "Manual Cleanup", "available": true, "about": "You choose every change, see its command, and confirm it. The result is then checked."}, "auto": {"title": "Auto Cleanup", "available": false, "about": "Planned for later. It cannot be turned on yet."}}, "phase": "ready", "repo": "shop", "bases": ["main", "develop"], "stale_days": 30, "dead_days": 90, "head": {"detached": false, "branch": "main", "sha": "6300d6af98bb999ff045beeb6c9ef238b9eb2ee0", "loose_commits": 0, "message": ""}, "summary": {"health": 40, "healthy": false, "verdict": "6 branches can be removed safely.", "branches": 20, "copies": 35, "local": 20, "remote": 15, "statuses": {"protected": 4, "active": 3, "attention": 2, "merged": 6, "stale": 2, "dead": 2, "gone": 1}, "safe_to_delete": 6, "to_review": 5}, "warnings": [], "checkup": {"bare": false, "problems": [], "working": {"changed": 0, "untracked": 1}, "ignored": 0, "in_progress": "", "only_here": 4, "tags": 2, "tag_list": [{"name": "v1.0", "sha": "7698ad62943d5807cfe0dabde52455a901ae1d04", "when": 1798574497, "only": false}, {"name": "v1.1", "sha": "6300d6af98bb999ff045beeb6c9ef238b9eb2ee0", "when": 1798574497, "only": false}], "stashes": 0, "size": 282624, "loose_objects": 69, "big_files": [], "worktrees": [{"name": "shop", "branch": "main", "missing": false, "main": true}, {"name": "hotfix", "branch": "hotfix/cart", "missing": false, "main": false}, {"name": "old-build", "branch": "chore/build", "missing": true, "main": false}]}, "suggestions": [{"id": "diverged", "level": "urgent", "title": "1 branch has diverged from its remote copy", "why": "Both copies have commits that the other lacks, so a plain push or pull fails.", "fix": "Pull and merge, or rebase onto the remote copy.", "effect": "Both copies hold all the work.", "risk": "Force-pushing instead would delete the commits that exist only on the remote.", "branches": ["feature/profile"], "safe": false, "action": null, "commands": [{"command": "git log --oneline --left-right feature/profile...origin/feature/profile", "does": "Shows which commits each copy has. Changes nothing."}]}, {"id": "merged", "level": "clean", "title": "6 branches are merged and no longer needed", "why": "Their work is already in the base branch.", "fix": "Prune them.", "effect": "The names disappear. All the work stays in the base branch.", "risk": "Very low. Each deletion comes with a command that brings the branch back.", "branches": ["chore/deps", "feature/cart", "feature/coupons", "feature/login", "fix/checkout", "fix/typo"], "safe": true, "action": {"kind": "tick", "names": ["chore/deps", "feature/cart", "feature/coupons", "feature/login", "fix/checkout", "fix/typo"]}, "commands": [{"command": "git branch -D -- chore/deps", "does": "Deletes the local copy."}, {"command": "git push --force-with-lease=refs/heads/chore/deps:9e79dfafcb58a67e8be3a09457ac4f8c678a71cb origin :refs/heads/chore/deps", "does": "Deletes the copy on origin, for everyone."}, {"command": "git branch -D -- feature/cart", "does": "Deletes the local copy."}, {"command": "git update-ref -d refs/remotes/origin/feature/cart 8a778c1e87905c42cc458cc2826a84bd13ffab38", "does": "Removes a leftover reference."}, {"command": "git branch -D -- feature/coupons", "does": "Deletes the local copy."}, {"command": "git push --force-with-lease=refs/heads/feature/coupons:ff20ffde302e2f566229c599af87a68e0f9ff37a origin :refs/heads/feature/coupons", "does": "Deletes the copy on origin, for everyone."}, {"command": "git branch -D -- feature/login", "does": "Deletes the local copy."}, {"command": "git push --force-with-lease=refs/heads/feature/login:ec496b53d857f61d745df77c0144e67024c18099 origin :refs/heads/feature/login", "does": "Deletes the copy on origin, for everyone."}, {"command": "git branch -D -- fix/checkout", "does": "Deletes the local copy."}, {"command": "git push --force-with-lease=refs/heads/fix/checkout:b55119c61a1d556688882cc26ef360365a7fe49c origin :refs/heads/fix/checkout", "does": "Deletes the copy on origin, for everyone."}, {"command": "git branch -D -- fix/typo", "does": "Deletes the local copy."}, {"command": "git push --force-with-lease=refs/heads/fix/typo:27df155e9c21528a0c5bd601bbb707c994f6b8ec origin :refs/heads/fix/typo", "does": "Deletes the copy on origin, for everyone."}]}, {"id": "worktrees", "level": "clean", "title": "1 worktree without a folder", "why": "The folder of old-build no longer exists.", "fix": "Remove the leftover entry.", "effect": "Its branch is free to use again.", "risk": "None. No files or commits are touched.", "branches": [], "safe": true, "action": {"kind": "worktrees"}, "commands": [{"command": "git worktree prune --verbose", "does": "Removes entries whose folder is gone. Touches no files."}]}, {"id": "conflicts", "level": "look", "title": "1 branch conflicts with its base", "why": "They cannot be merged as they are, and conflicts grow with time.", "fix": "Rebase or merge the base into the branch and resolve the files by hand. Compare lists them.", "effect": "The branch can be merged again.", "risk": "Resolving a file wrongly can drop someone's change, so check the result.", "branches": ["feature/dark-mode"], "safe": false, "action": null, "commands": [{"command": "git merge-tree --write-tree --name-only origin/main feature/dark-mode", "does": "Tries the merge in memory and lists the conflicts."}]}, {"id": "old", "level": "look", "title": "4 branches are old and not merged", "why": "They may hold forgotten work, or be abandoned. Only you can tell.", "fix": "Compare each one. Then finish it, mark it Always keep, or approve its deletion.", "effect": "The list shows only what matters.", "risk": "Deleting one drops the commits that are not in the base branch.", "branches": ["feature/wishlist", "spike/graphql", "experiment-ai", "old/redesign"], "safe": false, "action": {"kind": "show", "group": "dry"}, "commands": [{"command": "git log --oneline origin/develop..feature/wishlist", "does": "Lists the commits that only this branch has. Changes nothing."}, {"command": "git log --oneline origin/develop..spike/graphql", "does": "Lists the commits that only this branch has. Changes nothing."}, {"command": "git log --oneline origin/develop..experiment-ai", "does": "Lists the commits that only this branch has. Changes nothing."}, {"command": "git log --oneline origin/develop..old/redesign", "does": "Lists the commits that only this branch has. Changes nothing."}]}, {"id": "gone", "level": "look", "title": "1 branch was deleted on the remote but is not merged", "why": "What is here may be the last copy of that work.", "fix": "Compare each one before you clean it up.", "effect": "Leftover references disappear.", "risk": "The commits that are not in the base branch would be lost.", "branches": ["fix/header"], "safe": false, "action": {"kind": "show", "group": "fallen"}, "commands": [{"command": "git log --oneline origin/develop..fix/header", "does": "Lists the commits that only this branch has. Changes nothing."}]}, {"id": "unpushed", "level": "info", "title": "4 commits only on this computer", "why": "If this disk fails, that work is gone.", "fix": "Push the branches you want to keep.", "effect": "The remote has a copy.", "risk": "None, but pushing makes the work visible to others.", "branches": [], "safe": false, "action": null, "commands": [{"command": "git push -u origin BRANCH", "does": "Copies one branch to the remote."}]}, {"id": "uncommitted", "level": "info", "title": "1 file not committed", "why": "0 changed and 1 untracked. Git cannot restore what it never saw.", "fix": "Commit or stash what you need, and add generated files to .gitignore.", "effect": "Your work is in Git's history.", "risk": "Git Gardener never deletes these files, because that could not be undone.", "branches": [], "safe": false, "action": null, "commands": [{"command": "git status --short", "does": "Lists the files."}]}], "branches": [{"branch": "chore/build", "name": "chore/build", "ref": "refs/heads/chore/build", "remote": null, "status": "protected", "states": ["protected", "up-to-date"], "sha": "6300d6af98bb999ff045beeb6c9ef238b9eb2ee0", "author": "Demo", "last_commit": "2026-12-30T01:31:37+05:30", "last_activity": "2026-12-30T01:31:37+05:30", "age_days": 0, "stale": false, "gone": false, "protected_reason": "checked out now", "merged_how": "", "base": "origin/main", "ahead": 0, "behind": 0, "upstream_ahead": 0, "upstream_behind": 0, "conflict_files": [], "duplicates": [], "unmerged_commits": 0, "unpushed_commits": 0, "equivalent_commits": 0, "pr": null, "signals": ["checked out now"], "recommendation": "keep", "why": "Protected: checked out now. It is never deleted.", "health": 1, "superseded": false, "upstream": "", "needs_approval": false, "approval_reasons": [], "command": ""}, {"branch": "develop", "name": "develop", "ref": "refs/heads/develop", "remote": null, "status": "protected", "states": ["protected", "up-to-date"], "sha": "29faf70d7859da3c82ed0d6ce5af7fd9e2b413cb", "author": "Demo", "last_commit": "2026-06-13T01:31:36+05:30", "last_activity": "2026-06-13T01:31:36+05:30", "age_days": 200, "stale": true, "gone": false, "protected_reason": "base branch", "merged_how": "", "base": "origin/develop", "ahead": 0, "behind": 0, "upstream_ahead": 0, "upstream_behind": 0, "conflict_files": [], "duplicates": [], "unmerged_commits": 0, "unpushed_commits": 0, "equivalent_commits": 0, "pr": null, "signals": ["base branch"], "recommendation": "keep", "why": "Protected: base branch. It is never deleted.", "health": 1, "superseded": false, "upstream": "", "needs_approval": false, "approval_reasons": [], "command": ""}, {"branch": "hotfix/cart", "name": "hotfix/cart", "ref": "refs/heads/hotfix/cart", "remote": null, "status": "protected", "states": ["protected", "up-to-date"], "sha": "6300d6af98bb999ff045beeb6c9ef238b9eb2ee0", "author": "Demo", "last_commit": "2026-12-30T01:31:37+05:30", "last_activity": "2026-12-30T01:31:37+05:30", "age_days": 0, "stale": false, "gone": false, "protected_reason": "checked out now", "merged_how": "", "base": "origin/main", "ahead": 0, "behind": 0, "upstream_ahead": 0, "upstream_behind": 0, "conflict_files": [], "duplicates": [], "unmerged_commits": 0, "unpushed_commits": 0, "equivalent_commits": 0, "pr": null, "signals": ["checked out now"], "recommendation": "keep", "why": "Protected: checked out now. It is never deleted.", "health": 1, "superseded": false, "upstream": "", "needs_approval": false, "approval_reasons": [], "command": ""}, {"branch": "main", "name": "main", "ref": "refs/heads/main", "remote": null, "status": "protected", "states": ["protected", "up-to-date"], "sha": "6300d6af98bb999ff045beeb6c9ef238b9eb2ee0", "author": "Demo", "last_commit": "2026-12-30T01:31:37+05:30", "last_activity": "2026-12-30T01:31:37+05:30", "age_days": 0, "stale": false, "gone": false, "protected_reason": "base branch", "merged_how": "", "base": "origin/main", "ahead": 0, "behind": 0, "upstream_ahead": 0, "upstream_behind": 0, "conflict_files": [], "duplicates": [], "unmerged_commits": 0, "unpushed_commits": 0, "equivalent_commits": 0, "pr": null, "signals": ["base branch"], "recommendation": "keep", "why": "Protected: base branch. It is never deleted.", "health": 1, "superseded": false, "upstream": "", "needs_approval": false, "approval_reasons": [], "command": ""}, {"branch": "origin/develop", "name": "develop", "ref": "refs/remotes/origin/develop", "remote": "origin", "status": "protected", "states": ["protected", "up-to-date"], "sha": "29faf70d7859da3c82ed0d6ce5af7fd9e2b413cb", "author": "Demo", "last_commit": "2026-06-13T01:31:36+05:30", "last_activity": "2026-06-13T01:31:36+05:30", "age_days": 200, "stale": true, "gone": false, "protected_reason": "base branch", "merged_how": "", "base": "origin/develop", "ahead": 0, "behind": 0, "upstream_ahead": 0, "upstream_behind": 0, "conflict_files": [], "duplicates": [], "unmerged_commits": 0, "unpushed_commits": 0, "equivalent_commits": 0, "pr": null, "signals": ["base branch"], "recommendation": "keep", "why": "Protected: base branch. It is never deleted.", "health": 1, "superseded": false, "upstream": "", "needs_approval": false, "approval_reasons": [], "command": ""}, {"branch": "origin/main", "name": "main", "ref": "refs/remotes/origin/main", "remote": "origin", "status": "protected", "states": ["protected", "up-to-date"], "sha": "6300d6af98bb999ff045beeb6c9ef238b9eb2ee0", "author": "Demo", "last_commit": "2026-12-30T01:31:37+05:30", "last_activity": "2026-12-30T01:31:37+05:30", "age_days": 0, "stale": false, "gone": false, "protected_reason": "base branch", "merged_how": "", "base": "origin/main", "ahead": 0, "behind": 0, "upstream_ahead": 0, "upstream_behind": 0, "conflict_files": [], "duplicates": [], "unmerged_commits": 0, "unpushed_commits": 0, "equivalent_commits": 0, "pr": null, "signals": ["base branch"], "recommendation": "keep", "why": "Protected: base branch. It is never deleted.", "health": 1, "superseded": false, "upstream": "", "needs_approval": false, "approval_reasons": [], "command": ""}, {"branch": "feature/payments", "name": "feature/payments", "ref": "refs/heads/feature/payments", "remote": null, "status": "active", "states": ["up-to-date", "ahead", "unmerged", "fast-forward"], "sha": "b8ee08eaefd191c41c55691f0c963c03074bb454", "author": "Demo", "last_commit": "2026-12-29T01:31:37+05:30", "last_activity": "2026-12-29T01:31:37+05:30", "age_days": 1, "stale": false, "gone": false, "protected_reason": "", "merged_how": "", "base": "origin/develop", "ahead": 1, "behind": 0, "upstream_ahead": 0, "upstream_behind": 0, "conflict_files": [], "duplicates": [], "unmerged_commits": 1, "unpushed_commits": 0, "equivalent_commits": 0, "pr": null, "signals": [], "recommendation": "keep", "why": "Active 1 day ago, with 1 commit not in origin/develop.", "health": 1, "superseded": false, "upstream": "origin/feature/payments", "needs_approval": true, "approval_reasons": ["1 unmerged commit"], "command": "git branch -D -- feature/payments"}, {"branch": "feature/reviews", "name": "feature/reviews", "ref": "refs/heads/feature/reviews", "remote": null, "status": "active", "states": ["up-to-date", "ahead", "unmerged", "fast-forward", "local-only", "unpushed"], "sha": "897d66e81fd5304f1e6bccafdbc4245d78916a11", "author": "Demo", "last_commit": "2026-12-24T01:31:37+05:30", "last_activity": "2026-12-24T01:31:37+05:30", "age_days": 6, "stale": false, "gone": false, "protected_reason": "", "merged_how": "", "base": "origin/develop", "ahead": 1, "behind": 0, "upstream_ahead": 0, "upstream_behind": 0, "conflict_files": [], "duplicates": [], "unmerged_commits": 1, "unpushed_commits": 1, "equivalent_commits": 0, "pr": null, "signals": [], "recommendation": "keep", "why": "Active 6 days ago, with 1 commit not in origin/develop.", "health": 1, "superseded": false, "upstream": "", "needs_approval": true, "approval_reasons": ["1 unmerged commit", "1 unpushed commit"], "command": "git branch -D -- feature/reviews"}, {"branch": "feature/search", "name": "feature/search", "ref": "refs/heads/feature/search", "remote": null, "status": "active", "states": ["up-to-date", "ahead", "unmerged", "fast-forward"], "sha": "c2c430a3ba3c9afc297561cfad12412ef87e1da4", "author": "Demo", "last_commit": "2026-12-27T01:31:36+05:30", "last_activity": "2026-12-27T01:31:36+05:30", "age_days": 3, "stale": false, "gone": false, "protected_reason": "", "merged_how": "", "base": "origin/develop", "ahead": 1, "behind": 0, "upstream_ahead": 0, "upstream_behind": 0, "conflict_files": [], "duplicates": [], "unmerged_commits": 1, "unpushed_commits": 0, "equivalent_commits": 0, "pr": null, "signals": [], "recommendation": "keep", "why": "Active 3 days ago, with 1 commit not in origin/develop.", "health": 1, "superseded": false, "upstream": "origin/feature/search", "needs_approval": true, "approval_reasons": ["1 unmerged commit"], "command": "git branch -D -- feature/search"}, {"branch": "origin/feature/payments", "name": "feature/payments", "ref": "refs/remotes/origin/feature/payments", "remote": "origin", "status": "active", "states": ["up-to-date", "ahead", "unmerged", "fast-forward"], "sha": "b8ee08eaefd191c41c55691f0c963c03074bb454", "author": "Demo", "last_commit": "2026-12-29T01:31:37+05:30", "last_activity": "2026-12-29T01:31:37+05:30", "age_days": 1, "stale": false, "gone": false, "protected_reason": "", "merged_how": "", "base": "origin/develop", "ahead": 1, "behind": 0, "upstream_ahead": 0, "upstream_behind": 0, "conflict_files": [], "duplicates": [], "unmerged_commits": 1, "unpushed_commits": 0, "equivalent_commits": 0, "pr": null, "signals": [], "recommendation": "keep", "why": "Active 1 day ago, with 1 commit not in origin/develop.", "health": 1, "superseded": false, "upstream": "", "needs_approval": true, "approval_reasons": ["1 unmerged commit"], "command": "git push --force-with-lease=refs/heads/feature/payments:b8ee08eaefd191c41c55691f0c963c03074bb454 origin :refs/heads/feature/payments"}, {"branch": "origin/feature/profile", "name": "feature/profile", "ref": "refs/remotes/origin/feature/profile", "remote": "origin", "status": "active", "states": ["up-to-date", "ahead", "unmerged", "fast-forward"], "sha": "8825347f3253f3eb7077c2038b68c37de27ded8b", "author": "Demo", "last_commit": "2026-12-30T01:31:37+05:30", "last_activity": "2026-12-30T01:31:37+05:30", "age_days": 0, "stale": false, "gone": false, "protected_reason": "", "merged_how": "", "base": "origin/main", "ahead": 1, "behind": 0, "upstream_ahead": 0, "upstream_behind": 0, "conflict_files": [], "duplicates": [], "unmerged_commits": 1, "unpushed_commits": 0, "equivalent_commits": 0, "pr": null, "signals": [], "recommendation": "keep", "why": "Active today, with 1 commit not in origin/main.", "health": 1, "superseded": false, "upstream": "", "needs_approval": true, "approval_reasons": ["1 unmerged commit"], "command": "git push --force-with-lease=refs/heads/feature/profile:8825347f3253f3eb7077c2038b68c37de27ded8b origin :refs/heads/feature/profile"}, {"branch": "origin/feature/search", "name": "feature/search", "ref": "refs/remotes/origin/feature/search", "remote": "origin", "status": "active", "states": ["up-to-date", "ahead", "unmerged", "fast-forward"], "sha": "c2c430a3ba3c9afc297561cfad12412ef87e1da4", "author": "Demo", "last_commit": "2026-12-27T01:31:36+05:30", "last_activity": "2026-12-27T01:31:36+05:30", "age_days": 3, "stale": false, "gone": false, "protected_reason": "", "merged_how": "", "base": "origin/develop", "ahead": 1, "behind": 0, "upstream_ahead": 0, "upstream_behind": 0, "conflict_files": [], "duplicates": [], "unmerged_commits": 1, "unpushed_commits": 0, "equivalent_commits": 0, "pr": null, "signals": [], "recommendation": "keep", "why": "Active 3 days ago, with 1 commit not in origin/develop.", "health": 1, "superseded": false, "upstream": "", "needs_approval": true, "approval_reasons": ["1 unmerged commit"], "command": "git push --force-with-lease=refs/heads/feature/search:c2c430a3ba3c9afc297561cfad12412ef87e1da4 origin :refs/heads/feature/search"}, {"branch": "feature/dark-mode", "name": "feature/dark-mode", "ref": "refs/heads/feature/dark-mode", "remote": null, "status": "attention", "states": ["behind", "ahead", "unmerged", "conflicts", "needs-rebase"], "sha": "78155ba6a0417918e66d72a25e5196d3badda9a4", "author": "Demo", "last_commit": "2026-12-30T01:31:37+05:30", "last_activity": "2026-12-30T01:31:37+05:30", "age_days": 0, "stale": false, "gone": false, "protected_reason": "", "merged_how": "", "base": "origin/main", "ahead": 1, "behind": 1, "upstream_ahead": 0, "upstream_behind": 0, "conflict_files": ["config.ini"], "duplicates": [], "unmerged_commits": 1, "unpushed_commits": 0, "equivalent_commits": 0, "pr": null, "signals": ["it conflicts with origin/main in 1 file"], "recommendation": "keep", "why": "Active today, with 1 commit not in origin/main. It conflicts with origin/main in 1 file.", "health": 0.5, "superseded": false, "upstream": "origin/feature/dark-mode", "needs_approval": true, "approval_reasons": ["1 unmerged commit"], "command": "git branch -D -- feature/dark-mode"}, {"branch": "feature/profile", "name": "feature/profile", "ref": "refs/heads/feature/profile", "remote": null, "status": "attention", "states": ["up-to-date", "ahead", "diverged", "unmerged", "fast-forward", "unpushed"], "sha": "54b34293230d1b2adc8098f855ccc7215117ac30", "author": "Demo", "last_commit": "2026-12-30T01:31:37+05:30", "last_activity": "2026-12-30T01:31:37+05:30", "age_days": 0, "stale": false, "gone": false, "protected_reason": "", "merged_how": "", "base": "origin/main", "ahead": 1, "behind": 0, "upstream_ahead": 1, "upstream_behind": 1, "conflict_files": [], "duplicates": [], "unmerged_commits": 1, "unpushed_commits": 1, "equivalent_commits": 0, "pr": null, "signals": ["it has diverged from its remote copy (1 ahead, 1 behind)"], "recommendation": "keep", "why": "Active today, with 1 commit not in origin/main. It has diverged from its remote copy (1 ahead, 1 behind).", "health": 0.5, "superseded": false, "upstream": "origin/feature/profile", "needs_approval": true, "approval_reasons": ["1 unmerged commit", "1 unpushed commit"], "command": "git branch -D -- feature/profile"}, {"branch": "origin/feature/dark-mode", "name": "feature/dark-mode", "ref": "refs/remotes/origin/feature/dark-mode", "remote": "origin", "status": "attention", "states": ["behind", "ahead", "unmerged", "conflicts", "needs-rebase"], "sha": "78155ba6a0417918e66d72a25e5196d3badda9a4", "author": "Demo", "last_commit": "2026-12-30T01:31:37+05:30", "last_activity": "2026-12-30T01:31:37+05:30", "age_days": 0, "stale": false, "gone": false, "protected_reason": "", "merged_how": "", "base": "origin/main", "ahead": 1, "behind": 1, "upstream_ahead": 0, "upstream_behind": 0, "conflict_files": ["config.ini"], "duplicates": [], "unmerged_commits": 1, "unpushed_commits": 0, "equivalent_commits": 0, "pr": null, "signals": ["it conflicts with origin/main in 1 file"], "recommendation": "keep", "why": "Active today, with 1 commit not in origin/main. It conflicts with origin/main in 1 file.", "health": 0.5, "superseded": false, "upstream": "", "needs_approval": true, "approval_reasons": ["1 unmerged commit"], "command": "git push --force-with-lease=refs/heads/feature/dark-mode:78155ba6a0417918e66d72a25e5196d3badda9a4 origin :refs/heads/feature/dark-mode"}, {"branch": "chore/deps", "name": "chore/deps", "ref": "refs/heads/chore/deps", "remote": null, "status": "merged", "states": ["behind", "merged"], "sha": "9e79dfafcb58a67e8be3a09457ac4f8c678a71cb", "author": "Demo", "last_commit": "2026-12-08T01:31:37+05:30", "last_activity": "2026-12-08T01:31:37+05:30", "age_days": 22, "stale": false, "gone": false, "protected_reason": "", "merged_how": "merged into origin/main", "base": "origin/main", "ahead": 0, "behind": 11, "upstream_ahead": 0, "upstream_behind": 0, "conflict_files": [], "duplicates": [], "unmerged_commits": 0, "unpushed_commits": 0, "equivalent_commits": 0, "pr": null, "signals": ["merged into origin/main"], "recommendation": "delete", "why": "Its work is merged into origin/main, so deleting it loses nothing. Pull requests were not checked.", "health": 0, "superseded": false, "upstream": "origin/chore/deps", "needs_approval": false, "approval_reasons": [], "command": "git branch -D -- chore/deps"}, {"branch": "feature/cart", "name": "feature/cart", "ref": "refs/heads/feature/cart", "remote": null, "status": "merged", "states": ["up-to-date", "ahead", "merged", "squash-merged", "remote-deleted", "local-only", "stale"], "sha": "8a778c1e87905c42cc458cc2826a84bd13ffab38", "author": "Demo", "last_commit": "2026-09-26T01:31:36+05:30", "last_activity": "2026-09-26T01:31:36+05:30", "age_days": 95, "stale": true, "gone": true, "protected_reason": "", "merged_how": "squash-merged into origin/main", "base": "origin/develop", "ahead": 1, "behind": 0, "upstream_ahead": 0, "upstream_behind": 0, "conflict_files": [], "duplicates": [], "unmerged_commits": 0, "unpushed_commits": 0, "equivalent_commits": 0, "pr": null, "signals": ["squash-merged into origin/main", "deleted on remote", "inactive 95 days"], "recommendation": "delete", "why": "Its work is squash-merged into origin/main, so deleting it loses nothing. Pull requests were not checked.", "health": 0, "superseded": false, "upstream": "origin/feature/cart", "needs_approval": false, "approval_reasons": [], "command": "git branch -D -- feature/cart"}, {"branch": "feature/coupons", "name": "feature/coupons", "ref": "refs/heads/feature/coupons", "remote": null, "status": "merged", "states": ["up-to-date", "ahead", "merged", "squash-merged", "stale"], "sha": "ff20ffde302e2f566229c599af87a68e0f9ff37a", "author": "Demo", "last_commit": "2026-11-27T01:31:37+05:30", "last_activity": "2026-11-27T01:31:37+05:30", "age_days": 33, "stale": true, "gone": false, "protected_reason": "", "merged_how": "squash-merged into origin/main", "base": "origin/develop", "ahead": 1, "behind": 0, "upstream_ahead": 0, "upstream_behind": 0, "conflict_files": [], "duplicates": [], "unmerged_commits": 0, "unpushed_commits": 0, "equivalent_commits": 0, "pr": null, "signals": ["squash-merged into origin/main", "inactive 33 days"], "recommendation": "delete", "why": "Its work is squash-merged into origin/main, so deleting it loses nothing. Pull requests were not checked.", "health": 0, "superseded": false, "upstream": "origin/feature/coupons", "needs_approval": false, "approval_reasons": [], "command": "git branch -D -- feature/coupons"}, {"branch": "feature/login", "name": "feature/login", "ref": "refs/heads/feature/login", "remote": null, "status": "merged", "states": ["behind", "merged", "stale"], "sha": "ec496b53d857f61d745df77c0144e67024c18099", "author": "Demo", "last_commit": "2026-11-20T01:31:36+05:30", "last_activity": "2026-11-20T01:31:36+05:30", "age_days": 40, "stale": true, "gone": false, "protected_reason": "", "merged_how": "merged into origin/main", "base": "origin/main", "ahead": 0, "behind": 11, "upstream_ahead": 0, "upstream_behind": 0, "conflict_files": [], "duplicates": [], "unmerged_commits": 0, "unpushed_commits": 0, "equivalent_commits": 0, "pr": null, "signals": ["merged into origin/main", "inactive 40 days"], "recommendation": "delete", "why": "Its work is merged into origin/main, so deleting it loses nothing. Pull requests were not checked.", "health": 0, "superseded": false, "upstream": "origin/feature/login", "needs_approval": false, "approval_reasons": [], "command": "git branch -D -- feature/login"}, {"branch": "fix/checkout", "name": "fix/checkout", "ref": "refs/heads/fix/checkout", "remote": null, "status": "merged", "states": ["behind", "merged"], "sha": "b55119c61a1d556688882cc26ef360365a7fe49c", "author": "Demo", "last_commit": "2026-12-15T01:31:37+05:30", "last_activity": "2026-12-15T01:31:37+05:30", "age_days": 15, "stale": false, "gone": false, "protected_reason": "", "merged_how": "merged into origin/main", "base": "origin/main", "ahead": 0, "behind": 11, "upstream_ahead": 0, "upstream_behind": 0, "conflict_files": [], "duplicates": [], "unmerged_commits": 0, "unpushed_commits": 0, "equivalent_commits": 0, "pr": null, "signals": ["merged into origin/main"], "recommendation": "delete", "why": "Its work is merged into origin/main, so deleting it loses nothing. Pull requests were not checked.", "health": 0, "superseded": false, "upstream": "origin/fix/checkout", "needs_approval": false, "approval_reasons": [], "command": "git branch -D -- fix/checkout"}, {"branch": "fix/typo", "name": "fix/typo", "ref": "refs/heads/fix/typo", "remote": null, "status": "merged", "states": ["behind", "merged"], "sha": "27df155e9c21528a0c5bd601bbb707c994f6b8ec", "author": "Demo", "last_commit": "2026-12-20T01:31:36+05:30", "last_activity": "2026-12-20T01:31:36+05:30", "age_days": 10, "stale": false, "gone": false, "protected_reason": "", "merged_how": "merged into origin/main", "base": "origin/main", "ahead": 0, "behind": 11, "upstream_ahead": 0, "upstream_behind": 0, "conflict_files": [], "duplicates": [], "unmerged_commits": 0, "unpushed_commits": 0, "equivalent_commits": 0, "pr": null, "signals": ["merged into origin/main"], "recommendation": "delete", "why": "Its work is merged into origin/main, so deleting it loses nothing. Pull requests were not checked.", "health": 0, "superseded": false, "upstream": "origin/fix/typo", "needs_approval": false, "approval_reasons": [], "command": "git branch -D -- fix/typo"}, {"branch": "origin/chore/deps", "name": "chore/deps", "ref": "refs/remotes/origin/chore/deps", "remote": "origin", "status": "merged", "states": ["behind", "merged"], "sha": "9e79dfafcb58a67e8be3a09457ac4f8c678a71cb", "author": "Demo", "last_commit": "2026-12-08T01:31:37+05:30", "last_activity": "2026-12-08T01:31:37+05:30", "age_days": 22, "stale": false, "gone": false, "protected_reason": "", "merged_how": "merged into origin/main", "base": "origin/main", "ahead": 0, "behind": 11, "upstream_ahead": 0, "upstream_behind": 0, "conflict_files": [], "duplicates": [], "unmerged_commits": 0, "unpushed_commits": 0, "equivalent_commits": 0, "pr": null, "signals": ["merged into origin/main"], "recommendation": "delete", "why": "Its work is merged into origin/main, so deleting it loses nothing. Pull requests were not checked.", "health": 0, "superseded": false, "upstream": "", "needs_approval": false, "approval_reasons": [], "command": "git push --force-with-lease=refs/heads/chore/deps:9e79dfafcb58a67e8be3a09457ac4f8c678a71cb origin :refs/heads/chore/deps"}, {"branch": "origin/feature/cart", "name": "feature/cart", "ref": "refs/remotes/origin/feature/cart", "remote": "origin", "status": "merged", "states": ["up-to-date", "ahead", "merged", "squash-merged", "remote-deleted", "stale"], "sha": "8a778c1e87905c42cc458cc2826a84bd13ffab38", "author": "Demo", "last_commit": "2026-09-26T01:31:36+05:30", "last_activity": "2026-09-26T01:31:36+05:30", "age_days": 95, "stale": true, "gone": true, "protected_reason": "", "merged_how": "squash-merged into origin/main", "base": "origin/develop", "ahead": 1, "behind": 0, "upstream_ahead": 0, "upstream_behind": 0, "conflict_files": [], "duplicates": [], "unmerged_commits": 0, "unpushed_commits": 0, "equivalent_commits": 0, "pr": null, "signals": ["squash-merged into origin/main", "deleted on remote", "inactive 95 days"], "recommendation": "delete", "why": "Its work is squash-merged into origin/main, so deleting it loses nothing. Pull requests were not checked.", "health": 0, "superseded": false, "upstream": "", "needs_approval": false, "approval_reasons": [], "command": "git update-ref -d refs/remotes/origin/feature/cart 8a778c1e87905c42cc458cc2826a84bd13ffab38"}, {"branch": "origin/feature/coupons", "name": "feature/coupons", "ref": "refs/remotes/origin/feature/coupons", "remote": "origin", "status": "merged", "states": ["up-to-date", "ahead", "merged", "squash-merged", "stale"], "sha": "ff20ffde302e2f566229c599af87a68e0f9ff37a", "author": "Demo", "last_commit": "2026-11-27T01:31:37+05:30", "last_activity": "2026-11-27T01:31:37+05:30", "age_days": 33, "stale": true, "gone": false, "protected_reason": "", "merged_how": "squash-merged into origin/main", "base": "origin/develop", "ahead": 1, "behind": 0, "upstream_ahead": 0, "upstream_behind": 0, "conflict_files": [], "duplicates": [], "unmerged_commits": 0, "unpushed_commits": 0, "equivalent_commits": 0, "pr": null, "signals": ["squash-merged into origin/main", "inactive 33 days"], "recommendation": "delete", "why": "Its work is squash-merged into origin/main, so deleting it loses nothing. Pull requests were not checked.", "health": 0, "superseded": false, "upstream": "", "needs_approval": false, "approval_reasons": [], "command": "git push --force-with-lease=refs/heads/feature/coupons:ff20ffde302e2f566229c599af87a68e0f9ff37a origin :refs/heads/feature/coupons"}, {"branch": "origin/feature/login", "name": "feature/login", "ref": "refs/remotes/origin/feature/login", "remote": "origin", "status": "merged", "states": ["behind", "merged", "stale"], "sha": "ec496b53d857f61d745df77c0144e67024c18099", "author": "Demo", "last_commit": "2026-11-20T01:31:36+05:30", "last_activity": "2026-11-20T01:31:36+05:30", "age_days": 40, "stale": true, "gone": false, "protected_reason": "", "merged_how": "merged into origin/main", "base": "origin/main", "ahead": 0, "behind": 11, "upstream_ahead": 0, "upstream_behind": 0, "conflict_files": [], "duplicates": [], "unmerged_commits": 0, "unpushed_commits": 0, "equivalent_commits": 0, "pr": null, "signals": ["merged into origin/main", "inactive 40 days"], "recommendation": "delete", "why": "Its work is merged into origin/main, so deleting it loses nothing. Pull requests were not checked.", "health": 0, "superseded": false, "upstream": "", "needs_approval": false, "approval_reasons": [], "command": "git push --force-with-lease=refs/heads/feature/login:ec496b53d857f61d745df77c0144e67024c18099 origin :refs/heads/feature/login"}, {"branch": "origin/fix/checkout", "name": "fix/checkout", "ref": "refs/remotes/origin/fix/checkout", "remote": "origin", "status": "merged", "states": ["behind", "merged"], "sha": "b55119c61a1d556688882cc26ef360365a7fe49c", "author": "Demo", "last_commit": "2026-12-15T01:31:37+05:30", "last_activity": "2026-12-15T01:31:37+05:30", "age_days": 15, "stale": false, "gone": false, "protected_reason": "", "merged_how": "merged into origin/main", "base": "origin/main", "ahead": 0, "behind": 11, "upstream_ahead": 0, "upstream_behind": 0, "conflict_files": [], "duplicates": [], "unmerged_commits": 0, "unpushed_commits": 0, "equivalent_commits": 0, "pr": null, "signals": ["merged into origin/main"], "recommendation": "delete", "why": "Its work is merged into origin/main, so deleting it loses nothing. Pull requests were not checked.", "health": 0, "superseded": false, "upstream": "", "needs_approval": false, "approval_reasons": [], "command": "git push --force-with-lease=refs/heads/fix/checkout:b55119c61a1d556688882cc26ef360365a7fe49c origin :refs/heads/fix/checkout"}, {"branch": "origin/fix/typo", "name": "fix/typo", "ref": "refs/remotes/origin/fix/typo", "remote": "origin", "status": "merged", "states": ["behind", "merged"], "sha": "27df155e9c21528a0c5bd601bbb707c994f6b8ec", "author": "Demo", "last_commit": "2026-12-20T01:31:36+05:30", "last_activity": "2026-12-20T01:31:36+05:30", "age_days": 10, "stale": false, "gone": false, "protected_reason": "", "merged_how": "merged into origin/main", "base": "origin/main", "ahead": 0, "behind": 11, "upstream_ahead": 0, "upstream_behind": 0, "conflict_files": [], "duplicates": [], "unmerged_commits": 0, "unpushed_commits": 0, "equivalent_commits": 0, "pr": null, "signals": ["merged into origin/main"], "recommendation": "delete", "why": "Its work is merged into origin/main, so deleting it loses nothing. Pull requests were not checked.", "health": 0, "superseded": false, "upstream": "", "needs_approval": false, "approval_reasons": [], "command": "git push --force-with-lease=refs/heads/fix/typo:27df155e9c21528a0c5bd601bbb707c994f6b8ec origin :refs/heads/fix/typo"}, {"branch": "feature/wishlist", "name": "feature/wishlist", "ref": "refs/heads/feature/wishlist", "remote": null, "status": "stale", "states": ["up-to-date", "ahead", "unmerged", "fast-forward", "stale"], "sha": "6a5bf5120ff51b211c8bbcea2337d7fdbeb1b917", "author": "Demo", "last_commit": "2026-10-21T01:31:37+05:30", "last_activity": "2026-10-21T01:31:37+05:30", "age_days": 70, "stale": true, "gone": false, "protected_reason": "", "merged_how": "", "base": "origin/develop", "ahead": 1, "behind": 0, "upstream_ahead": 0, "upstream_behind": 0, "conflict_files": [], "duplicates": [], "unmerged_commits": 1, "unpushed_commits": 0, "equivalent_commits": 0, "pr": null, "signals": ["inactive 70 days"], "recommendation": "review", "why": "No activity for 70 days, and it still has 1 commit not in origin/develop. A copy is still on the remote.", "health": 0, "superseded": false, "upstream": "origin/feature/wishlist", "needs_approval": true, "approval_reasons": ["1 unmerged commit"], "command": "git branch -D -- feature/wishlist"}, {"branch": "spike/graphql", "name": "spike/graphql", "ref": "refs/heads/spike/graphql", "remote": null, "status": "stale", "states": ["up-to-date", "ahead", "unmerged", "fast-forward", "local-only", "unpushed", "stale"], "sha": "0b0ad051879ced3aab5a24df2b546ad58d3a8547", "author": "Demo", "last_commit": "2026-10-03T01:31:37+05:30", "last_activity": "2026-10-03T01:31:37+05:30", "age_days": 88, "stale": true, "gone": false, "protected_reason": "", "merged_how": "", "base": "origin/develop", "ahead": 1, "behind": 0, "upstream_ahead": 0, "upstream_behind": 0, "conflict_files": [], "duplicates": [], "unmerged_commits": 1, "unpushed_commits": 1, "equivalent_commits": 0, "pr": null, "signals": ["inactive 88 days"], "recommendation": "review", "why": "No activity for 88 days, and it still has 1 commit not in origin/develop. This may be the only copy.", "health": 0, "superseded": false, "upstream": "", "needs_approval": true, "approval_reasons": ["1 unmerged commit", "1 unpushed commit"], "command": "git branch -D -- spike/graphql"}, {"branch": "origin/feature/wishlist", "name": "feature/wishlist", "ref": "refs/remotes/origin/feature/wishlist", "remote": "origin", "status": "stale", "states": ["up-to-date", "ahead", "unmerged", "fast-forward", "stale"], "sha": "6a5bf5120ff51b211c8bbcea2337d7fdbeb1b917", "author": "Demo", "last_commit": "2026-10-21T01:31:37+05:30", "last_activity": "2026-10-21T01:31:37+05:30", "age_days": 70, "stale": true, "gone": false, "protected_reason": "", "merged_how": "", "base": "origin/develop", "ahead": 1, "behind": 0, "upstream_ahead": 0, "upstream_behind": 0, "conflict_files": [], "duplicates": [], "unmerged_commits": 1, "unpushed_commits": 0, "equivalent_commits": 0, "pr": null, "signals": ["inactive 70 days"], "recommendation": "review", "why": "No activity for 70 days, and it still has 1 commit not in origin/develop.", "health": 0, "superseded": false, "upstream": "", "needs_approval": true, "approval_reasons": ["1 unmerged commit"], "command": "git push --force-with-lease=refs/heads/feature/wishlist:6a5bf5120ff51b211c8bbcea2337d7fdbeb1b917 origin :refs/heads/feature/wishlist"}, {"branch": "experiment-ai", "name": "experiment-ai", "ref": "refs/heads/experiment-ai", "remote": null, "status": "dead", "states": ["up-to-date", "ahead", "unmerged", "fast-forward", "local-only", "unpushed", "dead"], "sha": "13198681298632dcb02c72613e69f38dec2cecea", "author": "Demo", "last_commit": "2026-09-01T01:31:36+05:30", "last_activity": "2026-09-01T01:31:36+05:30", "age_days": 120, "stale": true, "gone": false, "protected_reason": "", "merged_how": "", "base": "origin/develop", "ahead": 1, "behind": 0, "upstream_ahead": 0, "upstream_behind": 0, "conflict_files": [], "duplicates": [], "unmerged_commits": 1, "unpushed_commits": 1, "equivalent_commits": 0, "pr": null, "signals": ["inactive 120 days"], "recommendation": "review", "why": "Abandoned: no activity for 120 days, and it still has 1 commit not in origin/develop. This may be the only copy.", "health": 0, "superseded": false, "upstream": "", "needs_approval": true, "approval_reasons": ["1 unmerged commit", "1 unpushed commit"], "command": "git branch -D -- experiment-ai"}, {"branch": "old/redesign", "name": "old/redesign", "ref": "refs/heads/old/redesign", "remote": null, "status": "dead", "states": ["up-to-date", "ahead", "unmerged", "fast-forward", "dead"], "sha": "2ad66a8165a9228e40444c07155813966d038128", "author": "Demo", "last_commit": "2026-07-23T01:31:37+05:30", "last_activity": "2026-07-23T01:31:37+05:30", "age_days": 160, "stale": true, "gone": false, "protected_reason": "", "merged_how": "", "base": "origin/develop", "ahead": 1, "behind": 0, "upstream_ahead": 0, "upstream_behind": 0, "conflict_files": [], "duplicates": [], "unmerged_commits": 1, "unpushed_commits": 0, "equivalent_commits": 0, "pr": null, "signals": ["inactive 160 days"], "recommendation": "review", "why": "Abandoned: no activity for 160 days, and it still has 1 commit not in origin/develop. A copy is still on the remote.", "health": 0, "superseded": false, "upstream": "origin/old/redesign", "needs_approval": true, "approval_reasons": ["1 unmerged commit"], "command": "git branch -D -- old/redesign"}, {"branch": "origin/old/redesign", "name": "old/redesign", "ref": "refs/remotes/origin/old/redesign", "remote": "origin", "status": "dead", "states": ["up-to-date", "ahead", "unmerged", "fast-forward", "dead"], "sha": "2ad66a8165a9228e40444c07155813966d038128", "author": "Demo", "last_commit": "2026-07-23T01:31:37+05:30", "last_activity": "2026-07-23T01:31:37+05:30", "age_days": 160, "stale": true, "gone": false, "protected_reason": "", "merged_how": "", "base": "origin/develop", "ahead": 1, "behind": 0, "upstream_ahead": 0, "upstream_behind": 0, "conflict_files": [], "duplicates": [], "unmerged_commits": 1, "unpushed_commits": 0, "equivalent_commits": 0, "pr": null, "signals": ["inactive 160 days"], "recommendation": "review", "why": "Abandoned: no activity for 160 days, and it still has 1 commit not in origin/develop.", "health": 0, "superseded": false, "upstream": "", "needs_approval": true, "approval_reasons": ["1 unmerged commit"], "command": "git push --force-with-lease=refs/heads/old/redesign:2ad66a8165a9228e40444c07155813966d038128 origin :refs/heads/old/redesign"}, {"branch": "fix/header", "name": "fix/header", "ref": "refs/heads/fix/header", "remote": null, "status": "gone", "states": ["up-to-date", "ahead", "unmerged", "fast-forward", "remote-deleted", "local-only", "unpushed", "stale"], "sha": "d943f9756b6f26d08cb033d82886299c32757db1", "author": "Demo", "last_commit": "2026-10-26T01:31:37+05:30", "last_activity": "2026-10-26T01:31:37+05:30", "age_days": 65, "stale": true, "gone": true, "protected_reason": "", "merged_how": "", "base": "origin/develop", "ahead": 1, "behind": 0, "upstream_ahead": 0, "upstream_behind": 0, "conflict_files": [], "duplicates": [], "unmerged_commits": 1, "unpushed_commits": 1, "equivalent_commits": 0, "pr": null, "signals": ["deleted on remote", "inactive 65 days"], "recommendation": "review", "why": "Its remote branch was deleted, but it still has 1 commit not in origin/develop. This may be the only copy.", "health": 0, "superseded": false, "upstream": "origin/fix/header", "needs_approval": true, "approval_reasons": ["1 unmerged commit", "1 unpushed commit"], "command": "git branch -D -- fix/header"}, {"branch": "origin/fix/header", "name": "fix/header", "ref": "refs/remotes/origin/fix/header", "remote": "origin", "status": "gone", "states": ["up-to-date", "ahead", "unmerged", "fast-forward", "remote-deleted", "stale"], "sha": "d943f9756b6f26d08cb033d82886299c32757db1", "author": "Demo", "last_commit": "2026-10-26T01:31:37+05:30", "last_activity": "2026-10-26T01:31:37+05:30", "age_days": 65, "stale": true, "gone": true, "protected_reason": "", "merged_how": "", "base": "origin/develop", "ahead": 1, "behind": 0, "upstream_ahead": 0, "upstream_behind": 0, "conflict_files": [], "duplicates": [], "unmerged_commits": 1, "unpushed_commits": 0, "equivalent_commits": 0, "pr": null, "signals": ["deleted on remote", "inactive 65 days"], "recommendation": "review", "why": "Its remote branch was deleted, but it still has 1 commit not in origin/develop. This may be the only copy.", "health": 0, "superseded": false, "upstream": "", "needs_approval": true, "approval_reasons": ["1 unmerged commit"], "command": "git update-ref -d refs/remotes/origin/fix/header d943f9756b6f26d08cb033d82886299c32757db1"}]}};
+const $ = id => document.getElementById(id);
+const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const night = matchMedia("(prefers-color-scheme: dark)");
+
+/* ------------------------------------------------------------------ model */
+
+const GROUPS = {
+  healthy: { icon: "🌿", title: "Healthy" }, attention: { icon: "🌻", title: "Attention" }, merged: { icon: "🍂", title: "Merged" },
+  dry: { icon: "🥀", title: "Dry" }, fallen: { icon: "🍁", title: "Fallen" },
+};
+const STATUS = {
+  protected: { group: "healthy", icon: "🌳", text: "Protected" },
+  active: { group: "healthy", icon: "🌿", text: "Active" },
+  attention: { group: "attention", icon: "🌻", text: "Needs attention" },
+  merged: { group: "merged", icon: "🍂", text: "Merged" },
+  stale: { group: "dry", icon: "🥀", text: "Stale, not merged" },
+  dead: { group: "dry", icon: "🪵", text: "Abandoned, not merged" },
+  gone: { group: "fallen", icon: "🍁", text: "Removed from the remote, not merged" },
+};
+const LEFTOVER = ["merged", "dry", "fallen"];
+// A branch with a local and a remote copy is one limb. It takes its liveliest copy's status.
+const LIVELIEST = ["protected", "attention", "active", "stale", "dead", "gone", "merged"];
+const ADVICE = { keep: "Keep", review: "Review", delete: "Safe to delete" };
+
+/* `past` holds the branches as they were before the last cleanup, for the before/after view. */
+const app = { tab: "branches", worth: new Map(), state: null, limbs: [], trunk: "", picked: new Set(), past: null, known: new Map(), filter: null, open: null, hot: null, view: "left", mode: "preview", firstReady: true };
+
+const unique = list => [...new Set(list)];
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : word.endsWith("ch") ? "es" : "s"}`;
+const copiesText = n => n === 1 ? "1 copy" : `${n} copies`;
+const onRemote = copy => copy.remote && !copy.gone;
+const find = name => app.limbs.find(l => l.name === name);
+
+function toLimbs(state) {
+  const byName = new Map();
+  for (const b of state.branches) byName.set(b.name, [...(byName.get(b.name) || []), b]);
+  return [...byName].map(([name, copies]) => {
+    const checked = copies.every(c => c.status), fresh = copies.filter(c => !c.superseded), newest = fresh.length ? fresh : copies;
+    const status = checked ? LIVELIEST.find(s => newest.some(c => c.status === s)) : null;
+    const lead = newest.find(c => c.status === status) || copies[0], advice = copies.map(c => c.recommendation);
+    return { name, copies, status, lead, group: status && STATUS[status].group,
+      advice: !checked ? null : advice.includes("keep") ? "keep" : advice.every(a => a === "delete") ? "delete" : "review",
+      worth: checked ? Math.min(...newest.filter(c => c.status === status).map(c => c.health)) : 0,
+      last: Math.max(...copies.map(c => Date.parse(c.last_commit))), active: Math.max(...copies.map(c => Date.parse(c.last_activity || c.last_commit))),
+      risks: checked ? unique(copies.flatMap(c => c.approval_reasons)) : [] };
+  });
+}
+
+function take(state) {
+  app.state = state;
+  app.limbs = toLimbs(state);
+  app.trunk = state.bases[0] || "";
+  for (const l of app.limbs) if (l.status) { app.known.set(l.name, l.status); app.worth.set(l.name, l.worth); }
+  if (state.phase === "ready") {
+    if (app.firstReady) app.picked = new Set(app.limbs.filter(l => l.advice === "delete").map(l => l.name));
+    app.firstReady = false;
+    app.picked = new Set([...app.picked].filter(n => find(n) && find(n).status !== "protected"));
+  }
+  draw();
+}
+
+/* What each side of the before/after view holds: branch name -> status. */
+function sides() {
+  const roster = limbs => new Map(limbs.map(l => [l.name, l.status || app.known.get(l.name) || null]));
+  const now = roster(app.limbs), history = app.past && !app.picked.size;
+  const after = new Map([...now].filter(([name]) => !app.picked.has(name)));
+  now.worth = after.worth = app.worth;
+  return history ? { mode: "history", left: app.past, right: now, names: ["Before cleanup", "Now"] }
+    : { mode: "preview", left: now, right: after, names: ["Now", "After cleanup"] };
+}
+
+/* Tree health: a healthy branch counts fully, one that needs attention half, and a leftover nothing. */
+const groupOf = status => STATUS[status]?.group;
+const tally = roster => Object.fromEntries(Object.keys(GROUPS).map(g => [g, [...roster.values()].filter(s => groupOf(s) === g).length]));
+const health = roster => Math.floor(100 * [...roster.keys()].reduce((n, name) => n + (roster.worth.get(name) || 0), 0) / Math.max(1, roster.size));
+
+/* --------------------------------------------------------------------- ui */
+
+function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) k in node ? node[k] = v : node.setAttribute(k, v);
+  node.append(...children.filter(c => c !== null && c !== undefined && c !== ""));
+  return node;
+}
+
+const STEPS = { fetch: "Fetching the latest from remotes", branches: "Reading branches and pull requests", inspect: "Checking each branch" };
+
+function draw() {
+  const { state, limbs } = app, ready = state.phase === "ready", s = sides();
+  if (s.mode !== app.mode) { app.mode = s.mode; app.view = s.mode === "history" ? "right" : "left"; }
+  if (!ready && app.view === "compare") app.view = s.mode === "history" ? "right" : "left";
+  document.title = `${state.repo}: Git Gardener`;
+  $("repo").textContent = state.repo;
+
+  const shown = app.view === "left" ? s.left : s.right, count = tally(shown), score = health(shown), gain = health(s.right) - health(s.left);
+  $("health").hidden = !ready;
+  $("score").textContent = app.view === "compare" ? `${health(s.left)} → ${score}` : score;
+  $("meter").firstChild.style.width = `${score}%`;
+  $("gain").textContent = app.view !== "left" && gain ? `${gain > 0 ? "+" : ""}${gain} after cleanup` : "";
+  $("summary").textContent = !ready ? "" : app.view === "compare"
+    ? `${plural(s.left.size, "branch")} before, ${s.right.size} after.`
+    : s.mode === "history" ? (app.view === "left" ? "" : state.check?.verdict || "") : app.view === "left" ? state.summary.verdict
+    : `Projected: ${count.healthy} of ${plural(shown.size, "branch")} healthy.`;
+
+  const checked = state.branches.filter(b => b.status).length;
+  $("progress").hidden = ready;
+  $("views").hidden = !ready || (s.mode === "preview" && !app.picked.size);
+  if (state.phase === "error") $("step").textContent = `The scan stopped: ${state.error}`;
+  else {
+    $("step").textContent = checked ? `Checked ${checked} of ${state.branches.length} branch copies` : STEPS[state.stage] || STEPS.fetch;
+    $("bar").firstChild.style.width = `${checked ? 25 + 75 * checked / state.branches.length : state.stage === "fetch" ? 8 : 25}%`;
+  }
+  if ($("views").hidden && s.mode === "preview") app.view = "left";
+  const remote = limbs.some(l => app.picked.has(l.name) && l.copies.some(onRemote)), left = count.dry + count.fallen;
+  $("note").textContent = !ready || s.mode === "history" || app.view === "left" ? "" : [
+    remote ? "Preview only. It assumes the remote copies are pruned too." : "Preview only.",
+    left && app.view === "right" ? `${plural(left, "branch")} still to review.` : ""].join(" ").trim();
+  $("note").hidden = !$("note").textContent;
+  for (const b of $("views").children) { b.setAttribute("aria-pressed", b.dataset.view === app.view); if (b.dataset.view !== "compare") b.textContent = s.names[b.dataset.view === "left" ? 0 : 1]; }
+  $("split").hidden = app.view !== "compare";
+  $("split-left").textContent = s.names[0]; $("split-right").textContent = s.names[1];
+
+  $("groups").replaceChildren(...Object.entries(GROUPS).map(([key, g]) =>
+    el("button", { "data-key": `g:${key}`, className: key, onclick: () => { app.filter = app.filter === key ? null : key; draw(); }, "aria-pressed": app.filter === key },
+      el("b", {}, ready ? String(count[key]) : "–"), el("span", {}, g.title))));
+
+  const order = ["merged", "gone", "dead", "stale", "attention", "active", "protected", null];
+  const rows = limbs.filter(l => !app.filter || l.group === app.filter).sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status) || a.last - b.last);
+  // Branches in use are never ticked in bulk, only one by one.
+  const choosable = rows.filter(l => LEFTOVER.includes(l.group)), all = choosable.length && choosable.every(l => app.picked.has(l.name));
+  $("bulk").hidden = !ready || !choosable.length;
+  $("bulk").textContent = `${all ? "Untick" : "Tick"} all ${choosable.length} ${app.filter ? GROUPS[app.filter].title.toLowerCase() : "leftovers"}`;
+  $("bulk").onclick = () => { for (const l of choosable) app.picked[all ? "delete" : "add"](l.name); draw(); };
+  $("chosen").textContent = ready ? `${app.picked.size} ticked` : "";
+
+  const scroll = $("list").scrollTop, focus = document.activeElement?.dataset?.key;
+  $("list").replaceChildren(...rows.map(row));
+  $("list").scrollTop = scroll;
+  if (focus) document.querySelector(`[data-key="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
+
+  $("warnings").replaceChildren(...state.warnings.map(w => el("p", {}, `⚠ ${w}`)));
+  $("again").disabled = state.phase === "scanning";
+  $("again").textContent = BOOT.data ? "Replay" : "Scan again";
+  $("prune").disabled = !ready || !app.picked.size;
+  $("prune").textContent = !app.picked.size ? "Tick branches to prune" : manual() || BOOT.data ? `Prune ${plural(app.picked.size, "branch")}` : `Show commands for ${plural(app.picked.size, "branch")}`;
+  drawModes(); drawTabs();
+
+  if (limbs.length) {
+    // Keep pruned branches in the scene, so the before view can show them again.
+    const extra = app.past ? [...app.past.keys()].filter(n => !find(n)).map(n => ({ name: n, last: app.past.dates.get(n) })) : [];
+    const settled = limbs.every(l => l.status || app.known.has(l.name));
+    tree.plant([...limbs, ...extra], app.trunk, name => settled ? s.left.get(name) || s.right.get(name) : null);
+  }
+  tree.show({ ...s, view: app.view, filter: app.filter && (name => groupOf(shown.get(name)) === app.filter) });
+}
+
+function row(limb) {
+  const s = STATUS[limb.status], open = app.open === limb.name && s;
+  const why = !s ? "Waiting to be checked" : limb.status === "protected" ? `Protected: ${limb.lead.protected_reason}`
+    : unique([s.text, ...limb.lead.signals.filter(x => x !== limb.lead.merged_how && x !== "deleted on remote")]).join(", ");
+  return el("li", { className: app.hot === limb.name ? "hot" : "", "data-name": limb.name,
+    onpointerenter: () => heat(limb.name), onpointerleave: () => heat(null) },
+    el("div", { className: "row" },
+      s && limb.status !== "protected" ? el("input", { type: "checkbox", checked: app.picked.has(limb.name), ariaLabel: `Prune ${limb.name}`,
+        "data-key": `c:${limb.name}`, onchange: e => { app.picked[e.target.checked ? "add" : "delete"](limb.name); draw(); } }) : el("span"),
+      el("button", { "data-key": `b:${limb.name}`, ariaExpanded: String(!!open), onclick: () => choose(app.open === limb.name ? null : limb.name) },
+        el("span", { className: "name" }, `${s ? s.icon : "🌱"} ${limb.name}`),
+        el("span", { className: "why" }, why)),
+      s ? el("span", { className: `advice ${limb.advice}` }, ADVICE[limb.advice]) : null),
+    open ? details(limb) : null);
+}
+
+function details(limb) {
+  const b = limb.lead, list = el("dl"), days = Math.max(0, Math.floor((Date.now() - limb.active) / 864e5)), local = limb.copies.find(c => !c.remote);
+  const put = (term, value) => list.append(el("dt", {}, term), el("dd", {}, value)), states = unique(limb.copies.flatMap(c => c.states)), has = state => states.includes(state);
+  put("Last commit", `${new Date(limb.last).toLocaleDateString(undefined, { dateStyle: "medium" })} by ${b.author}`);
+  put("Last activity", days ? `${plural(days, "day")} ago` : "today");
+  if (limb.status !== "protected") put("Merged", b.merged_how || "No");
+  put("Base", `${b.base}, ${b.ahead} ahead and ${b.behind} behind`);
+  if (b.conflict_files.length) put("Conflicts in", b.conflict_files.slice(0, 5).join(", ") + (b.conflict_files.length > 5 ? ` and ${b.conflict_files.length - 5} more` : ""));
+  if (limb.risks.length) put("At risk", el("span", { className: "risk" }, limb.risks.join(", ")));
+  put("Copies", limb.copies.map(c => c.branch + (c.remote && c.gone ? " (deleted on the remote)" : "")).join(", "));
+  put("Commit", b.sha.slice(0, 10));
+  const pr = limb.copies.map(c => c.pr).find(Boolean), free = limb.status !== "protected", kept = local?.protected_reason === `matches '${limb.name}'`;
+  if (pr) put("Pull request", /^https:\/\//.test(pr.url) ? el("a", { href: pr.url, target: "_blank", rel: "noreferrer" }, `Open #${pr.number}`) : `#${pr.number}`);
+  const tool = (show, text, run) => show ? el("button", { className: "plain", "data-key": `${text}:${limb.name}`, onclick: run }, text) : null, any = local || b;
+  return el("div", { className: "more" }, el("p", {}, b.why), el("div", { className: "states" }, ...states.filter(x => STATE_TEXT[x]).map(x => el("span", {}, STATE_TEXT[x]))), list,
+    app.state.phase !== "ready" || BOOT.data ? null : el("div", { className: "tools" },
+      tool(free, limb.status === "gone" ? "Clean up these leaves" : "Prune", () => confirmPrune([limb])),
+      tool(has("unmerged") || limb.status === "protected", "Compare", () => compare(any)),
+      tool(free && local?.conflict_files.length, "Resolve conflicts", () => resolve(local)),
+      tool(local?.states.includes("behind-upstream"), "Fast-forward", () => planned("forward", local)),
+      tool(free && local?.states.includes("needs-rebase") && !local.conflict_files.length, "Rebase", () => planned("rebase", local)),
+      tool(free && has("unmerged") && !any.conflict_files.length, "Merge", () => planned("merge", any)),
+      tool(free && local, "Rename", () => askName("rename", local)), tool(true, "New branch", () => askName("create", any)),
+      tool(free, "Always keep", () => planned("keep", any)), tool(kept, "Stop protecting", () => planned("unkeep", local))));
+}
+
+function heat(name) {
+  tree.hot = name || app.open;
+  if (app.hot === name) return;
+  app.hot = name;
+  for (const li of $("list").children) li.classList.toggle("hot", li.dataset.name === name);
+}
+
+/* The small card beside the pointer. */
+function tip(name, x, y) {
+  const limb = name && find(name), box = $("tip");
+  box.hidden = !limb?.status;
+  if (box.hidden) return;
+  box.replaceChildren(el("b", {}, limb.name), el("span", {}, `${STATUS[limb.status].icon} ${STATUS[limb.status].text}`), el("span", {}, `Advice: ${ADVICE[limb.advice]}`));
+  const scene = $("scene").getBoundingClientRect();
+  box.style.left = `${Math.min(x - scene.left + 16, scene.width - box.offsetWidth - 8)}px`;
+  const below = y - scene.top < scene.height * .6;
+  box.style.top = `${Math.max(8, y - scene.top + (below ? 18 : -box.offsetHeight - 14))}px`;
+}
+
+function choose(name) {
+  app.open = name;
+  tree.hot = name || app.hot;
+  if (name && app.filter && find(name)?.group !== app.filter) app.filter = null;
+  draw();
+  if (name) {
+    tree.face(name);
+    [...$("list").children].find(li => li.dataset.name === name)?.scrollIntoView({ block: "nearest" });
+  }
+}
+
+/* --------------------------------------------------------------- sections */
+
+const TABS = { branches: "Branches", advice: "Advice", repo: "Repository", history: "History" };
+const MODE_ICONS = { suggest: "🔎", manual: "✂️", auto: "⚙️" };
+const manual = () => app.state?.mode === "manual" && !BOOT.data;
+const when = text => new Date(text).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+const bytes = n => { for (const u of ["bytes", "KB", "MB"]) { if (n < 1024) return `${Math.round(n)} ${u}`; n /= 1024; } return `${n.toFixed(1)} GB`; };
+
+/* A Git command with what it does. It is only shown and copied; nothing here runs it. */
+function commandBox(command, does) {
+  const copy = button("Copy", async () => {
+    try { await navigator.clipboard.writeText(command); copy.textContent = "Copied"; } catch { copy.textContent = "Select and copy"; }
+  });
+  return el("div", { className: "command" }, el("code", {}, command), copy, does ? el("span", { className: "why" }, does) : null);
+}
+
+function tell(title, text) {
+  dialog.replaceChildren(el("h2", {}, title), el("p", {}, text), el("footer", {}, button("Close", () => dialog.close(), "primary")));
+  if (!dialog.open) dialog.showModal();
+}
+const viewOnly = () => tell("This is a view-only copy", "To change branches, open the live dashboard in the repository: git gardener dashboard");
+
+function drawModes() {
+  const { modes, mode } = app.state;
+  $("modes").hidden = !modes;
+  if (!modes) return;
+  $("modes").replaceChildren(...Object.entries(modes).map(([key, m]) => el("button", {
+    role: "radio", ariaChecked: String(key === mode), "aria-disabled": String(!m.available), disabled: !m.available || app.state.phase === "scanning", "data-key": `m:${key}`, title: m.about,
+    onclick: async () => {
+      if (key === mode) return;
+      if (BOOT.data) return viewOnly();
+      try { await call("/api/mode", { mode: key }); poll(); } catch (error) { tell("The mode did not change", error.message); }
+    } },
+    el("b", {}, `${MODE_ICONS[key]} ${m.title}`), el("span", { className: "badge" }, m.available ? (key === mode ? "On" : "Available") : "In Progress"))));
+  $("about").textContent = modes[mode].about;
+}
+
+function drawTabs() {
+  const count = app.state.suggestions?.length;
+  $("tabs").replaceChildren(...Object.entries(TABS).filter(([key]) => key !== "history" || !BOOT.data).map(([key, title]) =>
+    el("button", { role: "tab", ariaSelected: String(app.tab === key), "data-key": `t:${key}`, onclick: () => { app.tab = key; if (key === "history") loadHistory(); draw(); } },
+      key === "advice" && count ? `${title} ${count}` : title)));
+  $("branches").hidden = app.tab !== "branches";
+  $("page").hidden = app.tab === "branches";
+  if (app.tab === "branches") return;
+  const ready = app.state.phase === "ready", key = `${app.tab} ${ready} ${app.state.mode}`;
+  if (app.shown === key && app.shownFor === (app.tab === "history" ? app.history : app.state)) return;     // keep what the user opened
+  app.shown = key; app.shownFor = app.tab === "history" ? app.history : app.state;
+  $("page").replaceChildren(...(!ready ? [el("p", {}, "Waiting for the scan to finish.")] : { advice: advicePage, repo: repoPage, history: historyPage }[app.tab]()).filter(Boolean));
+}
+
+function advicePage() {
+  const { suggestions, summary } = app.state;
+  return [el("p", {}, el("b", {}, summary.verdict)), ...suggestions.map(s => {
+    const act = !s.action ? null : s.action.kind === "tick" ? button("Tick these branches", () => { app.picked = new Set(s.action.names); app.filter = null; app.tab = "branches"; draw(); })
+      : s.action.kind === "show" ? button("Show them", () => { app.filter = s.action.group; app.tab = "branches"; draw(); })
+      : button("Remove leftovers", () => planned("worktrees"));
+    const fact = (term, text) => [el("dt", {}, term), el("dd", {}, text)];
+    return el("article", { className: `card ${s.level}` },
+      el("h3", {}, s.title), el("span", { className: `advice ${s.safe ? "delete" : "review"}` }, s.safe ? "Safe" : s.level === "info" ? "Good to know" : "Needs your review"),
+      el("p", {}, s.why),
+      el("dl", {}, ...fact("Do this", s.fix), ...fact("Result", s.effect), ...fact("Risk", s.risk),
+        ...(s.branches.length ? fact("Branches", s.branches.slice(0, 8).join(", ") + (s.branches.length > 8 ? ` and ${s.branches.length - 8} more` : "")) : [])),
+      s.commands.length ? el("details", {}, el("summary", {}, `${plural(s.commands.length, "Git command")}`), ...s.commands.map(c => commandBox(c.command, c.does))) : null,
+      act);
+  })];
+}
+
+function repoPage() {
+  const { summary, checkup: c, head, stale_days, dead_days } = app.state, facts = el("dl");
+  const put = (term, value) => value !== null && value !== undefined && facts.append(el("dt", {}, term), el("dd", {}, String(value)));
+  put("Health", `${summary.health} of 100`);
+  put("Branches", `${summary.branches}, with ${summary.local} local and ${summary.remote} remote copies`);
+  for (const [status, n] of Object.entries(summary.statuses)) if (n) put(`${STATUS[status].icon} ${STATUS[status].text}`, n);
+  const open = app.state.branches.map(b => b.pr).filter(p => p?.state === "OPEN"), prs = new Map(open.map(p => [p.number, p]));
+  put("Open pull requests", app.state.branches.some(b => b.states.includes("no-pr") || b.pr) ? `${prs.size}, ${[...prs.values()].filter(p => p.isDraft).length} of them draft` : "Not checked");
+  put("Checked out", head.detached ? `Nothing. ${head.message}` : head.branch);
+  if (c.working) put("Not committed", `${c.working.changed} changed, ${c.working.untracked} untracked`);
+  put("Ignored files", c.ignored);
+  put("Only on this computer", c.only_here === null ? null : plural(c.only_here, "commit"));
+  put("Stashes", c.stashes);
+  put("Size of the history", bytes(c.size));
+  const newest = app.state.branches.reduce((a, b) => a.last_activity > b.last_activity ? a : b);
+  put("Latest activity", `${newest.branch}, ${when(newest.last_activity)}`);
+
+  const extra = c.worktrees.filter(t => !t.main && !t.missing), missing = c.worktrees.some(t => t.missing);
+  const line = (text, detail, control) => el("li", {}, el("span", {}, text, el("span", { className: "why" }, detail)), control);
+  const stale = el("input", { type: "number", min: 1, value: stale_days, id: "stale-days" }), dead = el("input", { type: "number", min: 1, value: dead_days, id: "dead-days" });
+  const save = async format => {
+    try {
+      const { text } = await call("/api/export", { format });
+      const link = el("a", { href: URL.createObjectURL(new Blob([text])), download: `git-gardener-${app.state.repo}.${format}` });
+      link.click(); setTimeout(() => URL.revokeObjectURL(link.href), 5000);
+    } catch (error) { tell("The report was not saved", error.message); }
+  };
+  return [el("p", {}, el("b", {}, summary.verdict)), facts,
+    ...c.problems.map(p => el("p", { className: "risk" }, `⚠ ${p}`)),
+    extra.length || missing ? el("h3", {}, "Extra worktrees") : null,
+    extra.length ? el("ul", {}, ...extra.map(t => line(t.name, t.branch || "no branch", button("Remove", () => planned("worktree", null, { name: t.name }))))) : null,
+    missing ? button("Remove entries without a folder", () => planned("worktrees")) : null,
+    c.big_files?.length ? el("h3", {}, "Largest files in the history") : null,
+    c.big_files?.length ? el("ul", {}, ...c.big_files.map(f => line(f.path, bytes(f.size)))) : null,
+    c.tags ? el("details", {}, el("summary", {}, plural(c.tags, "tag")),
+      el("p", { className: "why" }, "Git Gardener never suggests deleting a tag, because tags usually mark releases."),
+      el("ul", {}, ...c.tag_list.slice(0, 100).map(t => line(t.name, t.only ? "Holds commits that no branch has" : new Date(t.when * 1000).toLocaleDateString(), button("Delete", () => planned("tag", null, { name: t.name }))))))
+      : null,
+    BOOT.data ? null : el("h3", {}, "Save a report"),
+    BOOT.data ? null : el("div", { className: "tools" }, ...["html", "json", "csv"].map(f => button(f.toUpperCase(), () => save(f)))),
+    BOOT.data ? null : el("p", { className: "why" }, "For a PDF, open the HTML report and print it to PDF."),
+    manual() ? el("h3", {}, "Settings") : null,
+    manual() ? el("form", { onsubmit: async e => { e.preventDefault(); try { await call("/api/settings", { stale_days: stale.value, dead_days: dead.value }); poll(); } catch (error) { tell("The settings were not saved", error.message); } } },
+      el("label", {}, "Stale after days", stale), el("label", {}, "Dead after days", dead), el("button", { className: "plain" }, "Save and scan")) : null];
+}
+
+const RESULT = { confirmed: "✅ Confirmed", unsure: "❔ Partly confirmed", failed: "❌ Problems found", unfinished: "❔ Not verified" };
+const KINDS = { cleanup: "Cleanup", rebase: "Rebase", merge: "Merge", forward: "Fast-forward", keep: "Always keep", unkeep: "Stop protecting", create: "New branch", rename: "Rename", tag: "Tag deleted", worktree: "Worktree removed", worktrees: "Leftover worktrees removed", resolve: "Conflicts resolved" };
+
+async function loadHistory() {
+  try { app.history = await call("/api/history"); } catch (error) { app.history = { error: error.message }; }
+  draw();
+}
+
+function historyPage() {
+  const h = app.history;
+  if (!h) return [el("p", {}, "Loading.")];
+  if (h.error) return [el("p", {}, h.error)];
+  return [el("h3", {}, "Changes"),
+    h.sessions.length ? el("ul", {}, ...h.sessions.map(s => el("li", {}, el("span", {}, `${KINDS[s.kind] || s.kind}, ${RESULT[s.result]}`,
+      el("span", { className: "why" }, `${when(s.started)}. Health ${s.before}${s.after === null ? "" : ` → ${s.after}`}. ${Object.entries(s.outcomes).map(([o, n]) => `${n} ${o}`).join(", ")}`)),
+      button("Open", () => openSession(s.id))))) : el("p", {}, "Nothing has been changed here yet."),
+    el("h3", {}, "Scans"),
+    h.scans.length ? el("table", {}, el("thead", {}, el("tr", {}, ...["When", "Health", "Branches", "Safe to delete"].map(t => el("th", { scope: "col" }, t)))),
+      el("tbody", {}, ...h.scans.slice(-20).reverse().map(s => el("tr", {}, el("th", { scope: "row" }, when(s.when)), ...[s.health, s.branches, s.safe_to_delete].map(n => el("td", {}, String(n)))))))
+      : el("p", {}, "Scans are recorded in Manual Cleanup mode, when something changed since the last one.")];
+}
+
+async function openSession(id) {
+  try {
+    const s = await call(`/api/history?id=${encodeURIComponent(id)}`);
+    dialog.replaceChildren(...[el("h2", {}, `${KINDS[s.kind] || s.kind}, ${when(s.started)}`), ...checked(s.verification), el("h3", {}, "What was done"),
+      ...s.actions.map(a => el("div", {}, el("p", {}, `${a.branch || "Repository"}: ${a.outcome}`, a.detail ? el("span", { className: "why risk" }, a.detail) : null),
+        a.command ? commandBox(a.command) : null, a.restore ? commandBox(a.restore, "Undoes it, until Git clears out the old commits.") : null)),
+      el("footer", {}, button("Close", () => dialog.close(), "primary"))].filter(Boolean));
+    dialog.showModal();
+  } catch (error) { tell("Could not open this entry", error.message); }
+}
+
+/* The result of the fresh scan after a change. */
+function checked(check) {
+  if (!check) return [el("p", { className: "risk" }, "This change was not verified, because the scan afterwards did not finish.")];
+  const mark = ok => ok ? "✅" : ok === false ? "❌" : "❔", line = (name, a, b) => el("tr", {}, el("th", { scope: "row" }, name), el("td", {}, String(a)), el("td", {}, String(b)));
+  const groups = Object.entries(GROUPS).map(([g, { icon, title }]) => {
+    const sum = s => Object.entries(s).reduce((n, [status, k]) => n + (STATUS[status].group === g ? k : 0), 0);
+    return line(`${icon} ${title}`, sum(check.statuses_before), sum(check.statuses_after));
+  });
+  return [el("table", {}, el("thead", {}, el("tr", {}, el("td"), el("th", { scope: "col" }, "Before"), el("th", { scope: "col" }, "Now"))),
+    el("tbody", {}, line("Tree health", check.health_before, check.health_after), line("All branches", check.branches_before, check.branches_after), ...groups)),
+    check.improvement === null ? el("p", { className: "risk" }, "The fresh scan did not confirm everything, so this is not counted as an improvement.") : null,
+    el("h3", {}, "Checked with a fresh scan"), el("ul", {}, ...check.checks.map(c => el("li", {}, `${mark(c.ok)} ${c.name}`, el("span", { className: "why" }, c.detail)))),
+    check.new_issues.length ? el("p", { className: "risk" }, `New: ${check.new_issues.join("; ")}`) : null,
+    el("p", {}, check.verdict)].filter(Boolean);
+}
+
+/* ---------------------------------------------------------------- actions */
+
+/* Show what an action would do. In Manual Cleanup mode it can then be confirmed. */
+async function planned(kind, copy = null, extra = {}) {
+  if (BOOT.data) return viewOnly();
+  const request = { kind, ...(copy ? { ref: copy.ref, sha: copy.sha } : {}), ...extra };
+  try {
+    const p = await call("/api/plan", request);
+    const go = el("button", { className: "primary", onclick: async () => {
+      for (const control of dialog.querySelectorAll("button")) control.disabled = true;
+      try {
+        const done = await call("/api/act", request);
+        app.past = null; app.open = null;
+        go.textContent = "Checking with a fresh scan";
+        await poll();
+        dialog.replaceChildren(...[el("h2", {}, `${p.title}: done`), ...checked(app.state.check), done.undo ? el("details", {}, el("summary", {}, "Undo it"), commandBox(done.undo)) : null,
+          el("footer", {}, button("Close", () => dialog.close(), "primary"))].filter(Boolean));
+      } catch (error) { tell("Nothing was changed", error.message); }
+    } }, "Do it");
+    dialog.replaceChildren(...[el("h2", {}, p.title), el("p", {}, p.effect),
+      el("h3", {}, "Command"), ...p.commands.map(c => commandBox(c)),
+      el("h3", {}, "Risk"), el("p", {}, p.risk),
+      p.blocked ? el("p", { className: "risk" }, `Not possible now. ${p.blocked}`) : !manual() ? el("p", { className: "why" }, "Suggestion Only mode changes nothing. Switch to Manual Cleanup to do it here.") : null,
+      el("footer", {}, button(p.blocked || !manual() ? "Close" : "Cancel", () => dialog.close()), p.blocked || !manual() ? null : go)].filter(Boolean));
+    if (!dialog.open) dialog.showModal();
+  } catch (error) { tell("This is not possible now", error.message); }
+}
+
+function askName(kind, copy) {
+  const input = el("input", { type: "text", value: kind === "rename" ? copy.name : "", ariaLabel: "Branch name", autocomplete: "off", spellcheck: false });
+  dialog.replaceChildren(el("form", { onsubmit: e => { e.preventDefault(); planned(kind, copy, { name: input.value.trim() }); } },
+    el("h2", {}, kind === "rename" ? `Rename ${copy.name}` : `New branch from ${copy.branch}`), el("p", {}, "Name of the branch"), input,
+    el("footer", {}, el("button", { className: "plain", type: "button", onclick: () => dialog.close() }, "Cancel"), el("button", { className: "primary" }, "Continue"))));
+  dialog.showModal(); input.focus();
+}
+
+async function compare(copy) {
+  if (BOOT.data) return viewOnly();
+  try {
+    const c = await call("/api/compare", { ref: copy.ref, sha: copy.sha });
+    dialog.replaceChildren(...[el("h2", {}, `${c.branch} compared with ${c.base}`), el("p", {}, `${plural(c.ahead, "commit")} ahead, ${c.behind} behind.`),
+      c.conflicts.length ? el("p", { className: "risk" }, `Conflicts in ${c.conflicts.join(", ")}`) : null,
+      el("h3", {}, "Commits"), c.commits.length ? el("ul", {}, ...c.commits.map(x => el("li", {}, `${x.subject}`, el("span", { className: "why" }, `${x.sha} by ${x.author}, ${when(x.when)}`)))) : el("p", {}, "None that the base does not have."),
+      c.ahead > c.commits.length && c.commits.length ? el("p", { className: "why" }, `Showing the newest ${c.commits.length}.`) : null,
+      el("h3", {}, plural(c.file_count, "changed file")), el("ul", {}, ...c.files.map(f => el("li", {}, f.path, el("span", { className: "why" }, f.added === "-" ? "binary" : `+${f.added} −${f.removed}`)))),
+      c.diff ? el("details", {}, el("summary", {}, "Show the changes"), el("pre", {}, c.diff + (c.cut ? "\n… cut here, because it is very long" : ""))) : null,
+      el("footer", {}, button("Close", () => dialog.close(), "primary"))].filter(Boolean));
+    dialog.showModal();
+  } catch (error) { tell("Could not compare", error.message); }
+}
+
+async function resolve(copy) {
+  if (BOOT.data) return viewOnly();
+  try {
+    const { base, files } = await call("/api/conflicts", { ref: copy.ref, sha: copy.sha }), choices = {};
+    const next = el("button", { className: "primary", disabled: true, onclick: () => planned("resolve", copy, { choices }) }, "Continue");
+    const block = f => {
+      const area = f.text === null ? null : el("textarea", { value: f.text, rows: 10, spellcheck: false, ariaLabel: `Merged text of ${f.path}` }), name = `f:${f.path}`;
+      const check = () => { next.disabled = files.some(x => !choices[x.path] || (choices[x.path].text !== undefined && /^(<{7}|>{7})( |$)/m.test(choices[x.path].text))); };
+      const pick = (label, value) => el("label", {}, el("input", { type: "radio", name, onchange: () => { choices[f.path] = value(); if (area) area.hidden = !("text" in choices[f.path]); check(); } }), el("span", {}, label));
+      if (area) { area.hidden = true; area.oninput = () => { choices[f.path] = { text: area.value }; check(); }; }
+      return el("fieldset", {}, el("legend", {}, f.path),
+        pick(f.in_branch ? `Keep the version of ${copy.name}` : `Keep it deleted, as in ${copy.name}`, () => ({ side: "branch" })),
+        pick(f.in_base ? `Keep the version of ${base}` : `Keep it deleted, as in ${base}`, () => ({ side: "base" })),
+        area ? pick("Combine them by hand", () => ({ text: area.value })) : null, area);
+    };
+    dialog.replaceChildren(el("h2", {}, `Conflicts between ${copy.name} and ${base}`),
+      el("p", {}, `Choose what each file should contain. Between the markers, the part above ======= is from ${copy.name} and the part below it is from ${base}. Remove the marker lines when you edit.`),
+      ...files.map(block), el("footer", {}, button("Close", () => dialog.close()), next));
+    dialog.showModal();
+  } catch (error) { tell("Could not read the conflicts", error.message); }
+}
+
+const STATE_TEXT = { ahead: "Ahead of base", behind: "Behind base", "up-to-date": "Up to date with base", diverged: "Diverged from remote", "behind-upstream": "Remote is newer", "needs-rebase": "Could be rebased",
+  "fast-forward": "Can fast-forward into base", conflicts: "Conflicts", orphan: "Orphan", empty: "No changes", duplicate: "Duplicate", "local-only": "Only on this computer", unpushed: "Not pushed",
+  "cherry-picked-commits": "Partly cherry-picked", "squash-merged": "Squash-merged", "rebase-merged": "Rebase-merged", "cherry-picked": "Cherry-picked", "merged-by-PR": "Merged by pull request", "already-included": "Already included",
+  "pr-open": "Open pull request", "pr-draft": "Draft pull request", "pr-closed": "Pull request closed", "pr-merged": "Pull request merged", "pr-waiting-review": "Waiting for review", "pr-changes-requested": "Changes requested",
+  "pr-unresolved-comments": "Unresolved comments", "pr-checks-failing": "Checks failing", "pr-conflicts": "Pull request conflicts", "no-pr": "No pull request", "remote-deleted": "Deleted on the remote", "not-fetched": "Remote changed since last fetch" };
+
+/* ---------------------------------------------------------------- cleanup */
+
+const dialog = $("dialog");
+const button = (text, onclick, className = "plain") => el("button", { className, onclick }, text);
+
+const whatDeletes = c => !c.remote ? "Deletes the local copy." : c.gone ? "Removes a leftover reference. The remote does not have this branch any more." : `Deletes the copy on ${c.remote}, for everyone. It is refused if somebody pushed in the meantime.`;
+
+function confirmPrune(chosen) {
+  if (!manual()) {
+    const copies = chosen.flatMap(l => l.copies), risky = chosen.filter(l => l.risks.length);
+    dialog.replaceChildren(...[el("h2", {}, `Commands for ${plural(chosen.length, "branch")}`),
+      el("p", {}, BOOT.data ? "This is a view-only copy. Run these yourself if you agree with them." : "Suggestion Only mode runs nothing. Run these yourself, or switch to Manual Cleanup."),
+      risky.length ? el("p", { className: "risk" }, `Could lose work: ${risky.map(l => `${l.name} (${l.risks.join(", ")})`).join("; ")}`) : null,
+      ...copies.map(c => commandBox(c.command, whatDeletes(c))), el("footer", {}, button("Close", () => dialog.close(), "primary"))].filter(Boolean));
+    return dialog.showModal();
+  }
+  const approved = new Set();
+  let remoteToo = false;
+  const copies = limb => limb.copies.filter(c => !onRemote(c) || remoteToo);
+  const risky = limb => unique(copies(limb).flatMap(c => c.approval_reasons));
+  const render = () => {
+    const present = chosen.filter(l => copies(l).length);
+    const going = present.filter(l => !risky(l).length || approved.has(l.name));
+    const items = going.flatMap(copies), onServer = chosen.flatMap(l => l.copies).filter(onRemote);
+    const asking = present.filter(l => risky(l).length), safe = present.filter(l => !risky(l).length);
+    const skipped = chosen.filter(l => !copies(l).length);
+    dialog.replaceChildren(...[
+      el("h2", {}, "Check before you prune"), el("p", {}, "This is a dry run. Nothing has been deleted yet."),
+      safe.length ? el("h3", {}, "Merged, safe to delete") : "",
+      safe.length ? el("ul", {}, ...safe.map(l => el("li", {}, copies(l).map(c => c.branch).join(", ")))) : "",
+      asking.length ? el("h3", {}, "Has work that could be lost") : "",
+      asking.length ? el("p", {}, "Tick a branch only if you no longer need its work.") : "",
+      asking.length ? el("ul", {}, ...asking.map(l => el("li", {}, el("label", {},
+        el("input", { type: "checkbox", checked: approved.has(l.name), onchange: e => { approved[e.target.checked ? "add" : "delete"](l.name); render(); } }),
+        el("span", {}, copies(l).map(c => c.branch).join(", "), el("span", { className: "why risk" }, risky(l).join(", "))))))) : "",
+      onServer.length ? el("h3", {}, "Remote copies") : "",
+      onServer.length ? el("label", {}, el("input", { type: "checkbox", checked: remoteToo, onchange: e => { remoteToo = e.target.checked; approved.clear(); render(); } }),
+        el("span", {}, `Also delete ${plural(onServer.length, "branch")} on ${unique(onServer.map(c => c.remote)).join(", ")}. This affects everyone who uses the repository.`,
+          remoteToo ? null : el("span", { className: "why" }, "If you leave this off, those branches stay on the tree."))) : "",
+      skipped.length ? el("p", { className: "why" }, `Only on the remote, so not included: ${skipped.map(l => l.name).join(", ")}`) : "",
+      items.length ? el("details", {}, el("summary", {}, `${plural(items.length, "Git command")} to run`), ...items.map(c => commandBox(c.command, whatDeletes(c)))) : "",
+      el("footer", {}, button("Keep everything", () => dialog.close()),
+        el("button", { className: "primary", disabled: !items.length, onclick: () => send(items) },
+          items.length ? `Delete ${copiesText(items.length)} of ${plural(going.length, "branch")}` : "Nothing to delete")),
+    ].filter(Boolean));
+  };
+  const send = async items => {
+    for (const control of dialog.querySelectorAll("button, input")) control.disabled = true;
+    const before = new Map(app.limbs.map(l => [l.name, l.status]));
+    before.dates = new Map(app.limbs.map(l => [l.name, l.last])); before.worth = new Map(app.worth);
+    try {
+      const result = await call("/api/clean", { items: items.map(c => ({ ref: c.ref, sha: c.sha })), remote: remoteToo,
+        approved: items.filter(c => c.approval_reasons.length && approved.has(c.name)).map(c => c.ref) });
+      // Only now, after Git has deleted them, may the branches leave the tree.
+      const state = await call("/api/state");
+      app.past = before; app.picked.clear(); app.open = null; app.filter = null;
+      dialog.close();
+      take(state);
+      const removed = [...before.keys()].filter(n => !find(n)).length, pause = new Promise(done => setTimeout(done, calm || !removed ? 0 : 5200));
+      // Report only after the pruning was shown and a fresh scan has checked the result.
+      await poll(); await pause;
+      finished(result, removed, app.state.check);
+    } catch (error) {
+      dialog.replaceChildren(el("h2", {}, "Could not finish the cleanup"), el("p", {}, error.message),
+        el("footer", {}, button("Close", () => dialog.close(), "primary")));
+      if (!dialog.open) dialog.showModal();
+    }
+  };
+  render();
+  dialog.showModal();
+}
+
+function finished({ results, report }, removed, check) {
+  const deleted = results.filter(r => r.outcome === "deleted"), others = results.filter(r => r.outcome !== "deleted");
+  dialog.replaceChildren(...[
+    el("h2", {}, removed ? `${plural(removed, "branch")} pruned` : `${copiesText(deleted.length)} deleted`),
+    removed || !deleted.length ? "" : el("p", {}, "The same branches still exist on the remote, so the tree keeps its shape."),
+    others.length ? el("ul", {}, ...others.map(r => el("li", {}, `${r.branch}: ${r.outcome}`, el("span", { className: "why risk" }, r.detail)))) : "",
+    ...checked(check),
+    deleted.length ? el("details", {}, el("summary", {}, `Bring ${deleted.length === 1 ? "it" : "a branch"} back`),
+      el("p", {}, "Run its command soon. It works until Git clears out the old commits."), el("pre", {}, deleted.map(r => r.restore).join("\n"))) : "",
+    el("p", { className: "why" }, `Report saved: ${report}`),
+    el("footer", {}, removed ? button("Compare before and now", () => { dialog.close(); if (app.state.phase === "ready" && sides().mode === "history") { app.view = "compare"; draw(); } }) : "",
+      button("See the tree", () => dialog.close(), "primary")),
+  ].filter(Boolean));
+  if (!dialog.open) dialog.showModal();
+}
+
+/* ----------------------------------------------------------------- server */
+
+async function call(path, body) {
+  let response;
+  try {
+    response = await fetch(path, { method: body ? "POST" : "GET", headers: { "X-Gardener-Token": BOOT.token, "Content-Type": "application/json" },
+      body: body && JSON.stringify(body) });
+  } catch { throw new Error("The dashboard server is not running. Start it again in the terminal."); }
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error);
+  return data;
+}
+
+let polling = null;
+const poll = () => polling ||= follow().finally(() => { polling = null; });
+async function follow() {
+  try {
+    for (;;) {
+      const state = await call("/api/state");
+      take(state);
+      if (state.phase !== "scanning") break;
+      await new Promise(done => setTimeout(done, 200));
+    }
+  } catch (error) {
+    $("progress").hidden = false; $("views").hidden = true;
+    $("step").textContent = error.message;
+  }
+}
+
+$("again").onclick = async () => {
+  app.past = null; app.known.clear(); app.view = "left";
+  tree.regrow();
+  if (BOOT.data) return take(BOOT.data);
+  try { await call("/api/scan", {}); } catch { /* poll shows the reason */ }
+  poll();
+};
+$("prune").onclick = () => confirmPrune(app.limbs.filter(l => app.picked.has(l.name)));
+$("views").onclick = e => { const v = e.target.dataset.view; if (v) { app.view = v; draw(); } };
+
+/* The compare line: drag it, or focus it and use the arrow keys. */
+const split = $("split");
+function moveSplit(share) {
+  share = Math.min(.95, Math.max(.05, share));
+  split.style.left = `${share * 100}%`;
+  split.setAttribute("aria-valuenow", Math.round(share * 100));
+  tree.split = share;
+}
+split.onpointerdown = e => { split.setPointerCapture(e.pointerId); e.preventDefault(); split.focus(); };
+split.onpointermove = e => { if (split.hasPointerCapture(e.pointerId)) { const box = $("scene").getBoundingClientRect(); moveSplit((e.clientX - box.left) / box.width); } };
+split.onkeydown = e => { const by = { ArrowLeft: -.04, ArrowRight: .04 }[e.key]; if (by) { e.preventDefault(); moveSplit(split.getAttribute("aria-valuenow") / 100 + by); } };
+
+/* --------------------------------------------------------------- 3D: maths */
+
+const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]], sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const mul = (a, s) => [a[0] * s, a[1] * s, a[2] * s], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const unit = a => mul(a, 1 / (Math.hypot(...a) || 1)), mix = (a, b, t) => a + (b - a) * t, clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+const bez = (c, t) => { const u = 1 - t; return [0, 1, 2].map(i => u*u*u*c[0][i] + 3*u*u*t*c[1][i] + 3*u*t*t*c[2][i] + t*t*t*c[3][i]); };
+const rgb = hex => [1, 3, 5].map(i => (parseInt(hex.slice(i, i + 2), 16) / 255) ** 2.2);
+function times(a, b) { const o = new Float32Array(16); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) o[c*4+r] += a[k*4+r] * b[c*4+k]; return o; }
+function lookAt(eye, at) {
+  const z = unit(sub(eye, at)), x = unit(cross([0, 1, 0], z)), y = cross(z, x);
+  return new Float32Array([x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0, -dot(x, eye), -dot(y, eye), -dot(z, eye), 1]);
+}
+function perspective(fov, aspect, near, far) { const f = 1 / Math.tan(fov / 2); return new Float32Array([f / aspect, 0, 0, 0, 0, f, 0, 0, 0, 0, (far + near) / (near - far), -1, 0, 0, 2 * far * near / (near - far), 0]); }
+function ortho(s, near, far) { return new Float32Array([1 / s, 0, 0, 0, 0, 1 / s, 0, 0, 0, 0, 2 / (near - far), 0, 0, 0, (far + near) / (near - far), 1]); }
+/* The same name always gives the same limb shape. */
+function dice(text) {
+  let h = 2166136261;
+  for (const c of text) h = Math.imul(h ^ c.codePointAt(0), 16777619);
+  return () => { h = Math.imul(h ^ h >>> 15, 2246822519) + 0x6d2b79f5 | 0; const t = Math.imul(h ^ h >>> 13, 3266489917); return ((t ^ t >>> 16) >>> 0) / 4294967296; };
+}
+
+/* ------------------------------------------------------------- 3D: shaders
+
+   Everything has two places: A, in the overgrown tree, and B, in the shaped tree.
+   uShape moves the whole garden from A (0) to B (1). The owner table says how each
+   limb is doing: how far it has grown, whether it is cut, and what colour it is.   */
+
+const OWNER = `
+uniform highp sampler2D uOwners; uniform mat4 uView; uniform float uTime, uShape;
+out vec3 vPos, vNormal; out vec3 vColor; flat out float vLeaf;
+vec4 owner(float id, int row) { return texelFetch(uOwners, ivec2(int(id), row), 0); }
+vec3 turned(vec3 v, float a) { return vec3(v.x * cos(a) - v.z * sin(a), v.y, v.x * sin(a) + v.z * cos(a)); }`;
+
+const WOOD = `#version 300 es
+precision highp float;
+layout(location=0) in vec2 aAt;
+layout(location=1) in vec3 a0; layout(location=2) in vec3 a1; layout(location=3) in vec3 a2; layout(location=4) in vec3 a3;
+layout(location=5) in vec3 b0; layout(location=6) in vec3 b1; layout(location=7) in vec3 b2; layout(location=8) in vec3 b3;
+layout(location=9) in vec4 aSize; layout(location=10) in vec4 aSide;
+uniform vec3 uWood, uDry;
+${OWNER}
+void main() {
+  vec4 live = owner(aSide.w, 0), look = owner(aSide.w, 1), pivot = owner(aSide.w, 2); float turn = owner(aSide.w, 3).x;
+  vec3 p0 = mix(a0, b0, uShape), p1 = mix(a1, b1, uShape), p2 = mix(a2, b2, uShape), p3 = mix(a3, b3, uShape);
+  float grown = clamp((live.x - aSize.z) / (aSize.w - aSize.z), 0., 1.), t = aAt.x * grown, u = 1. - t;
+  vec3 p = u*u*u*p0 + 3.*u*u*t*p1 + 3.*u*t*t*p2 + t*t*t*p3;
+  vec3 along = normalize(u*u*(p1 - p0) + 2.*u*t*(p2 - p1) + t*t*(p3 - p2) + vec3(0., 1e-5, 0.));
+  vec3 n = normalize(cross(along, aSide.xyz)), b = cross(along, n), out3 = cos(aAt.y) * n + sin(aAt.y) * b;
+  float cut = live.y, r = mix(aSize.x, aSize.y, aAt.x) * smoothstep(0., .6, grown) * (1. - smoothstep(.72, 1., cut));
+  p += out3 * r;
+  p = pivot.xyz + turned(p - pivot.xyz, turn); out3 = turned(out3, turn);
+  if (cut > 0.) {   // the saw goes through, then the limb tips over at the joint and drops
+    float fall = max(0., (cut - .16) / .84), a = fall * fall * 1.5, az = pivot.w + turn;
+    vec3 k = vec3(sin(az), 0., -cos(az)), d = p - pivot.xyz;
+    d = d * cos(a) + cross(k, d) * sin(a) + k * dot(k, d) * (1. - cos(a));
+    p = pivot.xyz + d + vec3(cos(az), 0., sin(az)) * (smoothstep(0., .16, cut) * .07 + fall * .5);
+    p.y = max(.04, p.y - fall * fall * pivot.y);
+  }
+  vPos = p; vNormal = out3; vLeaf = 0.;
+  vColor = mix(uWood, uDry, look.w) * (.86 + .14 * sin(p.y * 23. + aAt.y * 5.)) * (1. + live.w * .7);
+  gl_Position = uView * vec4(p, 1.);
+}`;
+
+const LEAF = `#version 300 es
+precision highp float;
+layout(location=0) in vec3 aAt; layout(location=1) in vec4 aA; layout(location=2) in vec4 aB;
+layout(location=3) in vec4 aDir; layout(location=4) in vec4 aRand; layout(location=5) in vec4 aOut;
+${OWNER}
+void main() {
+  vec4 live = owner(aA.w, 0), look = owner(aA.w, 1), pivot = owner(aA.w, 2), extra = owner(aA.w, 3); float turn = extra.x;
+  float ground = 1. - step(.3, aB.y), cut = clamp((live.y * step(extra.y, aRand.x) - aRand.y * .3) / .7, 0., 1.);
+  float size = aDir.w * smoothstep(aRand.z, aRand.z + .12, live.x) * smoothstep(aRand.x - .05, aRand.x + .01, live.z) * (1. - smoothstep(mix(.86, .5, ground), 1., cut));
+  float spin = aRand.y * 6.283 + cut * 9.;
+  vec3 dir = normalize(turned(aDir.xyz, turn) + aRand.w * .13 * sin(uTime * 1.7 + aRand.y * 6.283 + aB.xyz * 1.5) + vec3(sin(spin), 0., cos(spin)) * cut);
+  vec3 face = turned(aOut.xyz, turn), odd = vec3(sin(aRand.y * 40.), .35, cos(aRand.y * 40.));
+  vec3 side = normalize(cross(dir, normalize(face + odd * aOut.w))), up = cross(side, dir);
+  vec3 p = pivot.xyz + turned(mix(aA.xyz, aB.xyz, uShape) - pivot.xyz, turn);
+  p.x += .035 * sin(uTime * 1.1 + p.y) * step(.5, p.y);
+  vec2 away = normalize(p.xz + .001);
+  if (ground > .5) {   // leaves on the grass are swept up and carried off
+    p.y += sin(cut * 3.14) * (.5 + aRand.x); p.xz += away * cut * 2.4 + cut * .5 * vec2(sin(spin), cos(spin));
+  } else {
+    p.xz += cut * .45 * vec2(sin(spin), cos(spin * .8)) + away * cut * .5; p.y = mix(p.y, .04, cut * cut);
+  }
+  p += (side * aAt.x * aB.w + dir * aAt.y + up * aAt.z) * size;
+  p.y = max(p.y, .015);
+  vPos = p; vNormal = normalize(mix(up * sign(dot(up, face) + 1e-4), face, .65)); vLeaf = 1.;
+  vColor = look.rgb * (.74 + .5 * fract(aRand.y * 7.3)) * (.84 + .22 * face.y) * (1. + live.w * .8);
+  gl_Position = uView * vec4(p, 1.);
+}`;
+
+const GROUND = `#version 300 es
+precision highp float;
+layout(location=0) in vec3 aAt; uniform mat4 uView; uniform vec3 uGrass;
+out vec3 vPos, vNormal; out vec3 vColor; flat out float vLeaf;
+void main() { vPos = aAt; vNormal = vec3(0., 1., 0.); vLeaf = 2.; vColor = uGrass; gl_Position = uView * vec4(aAt, 1.); }`;
+
+const PAINT = `#version 300 es
+precision highp float; precision highp sampler2DShadow;
+in vec3 vPos, vNormal; in vec3 vColor; flat in float vLeaf;
+uniform mat4 uSunView; uniform sampler2DShadow uShadow; uniform vec3 uSun, uSunColor, uSkyColor, uBounce, uSoil;
+out vec4 color;
+float lit() {
+  vec3 q = (uSunView * vec4(vPos, 1.)).xyz * .5 + .5; float sum = 0.;
+  if (q.x < 0. || q.x > 1. || q.y < 0. || q.y > 1.) return 1.;
+  for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) sum += texture(uShadow, vec3(q.xy + vec2(x, y) / 1400., q.z - .003));
+  return sum / 9.;
+}
+void main() {
+  vec3 n = normalize(vNormal), base = vColor; float d = max(dot(n, uSun), 0.), alpha = 1., shade = lit();
+  if (vLeaf == 1.) { d = max((dot(n, uSun) + .3) / 1.3, 0.); shade = mix(.3, 1., shade); }   // light passes through leaves
+  if (vLeaf == 2.) {
+    float r = length(vPos.xz), rough = sin(vPos.x * 3.1 + sin(vPos.z * 2.3)) * sin(vPos.z * 2.7);
+    base = mix(uSoil, base * (1. + .07 * rough), smoothstep(.8, 1.45 + .25 * rough, r));
+    alpha = 1. - smoothstep(6., 8.4, r);
+  }
+  vec3 light = mix(uBounce, uSkyColor, n.y * .5 + .5) + uSunColor * d * shade;
+  color = vec4(pow(base * light, vec3(1. / 2.2)) * alpha, alpha);
+}`;
+
+const EMPTY = `#version 300 es
+precision mediump float; void main() {}`;
+
+/* ---------------------------------------------------------------- 3D: tree */
+
+const DAY = { wood: "#6b4f3a", dryWood: "#a08e78", grass: ["#7d8450", "#648c4a"], soil: "#7a5f45", sun: [1.95, 1.8, 1.45], sky: [.6, .7, .78], bounce: [.33, .36, .27] };
+const NIGHT = { wood: "#5d4a3c", dryWood: "#8d8377", grass: ["#4c5540", "#3b6144"], soil: "#4a3d33", sun: [1.05, 1.2, 1.45], sky: [.42, .5, .62], bounce: [.2, .23, .24] };
+const LOOK = {   // leaf colour, how many leaves stay, how dry the wood is
+  bud: { leaf: "#6fa05a", leaves: 1, dry: 0 }, protected: { leaf: "#3f9e4d", leaves: 1, dry: 0 },
+  active: { leaf: "#5cb548", leaves: 1, dry: 0 }, attention: { leaf: "#ecce2c", leaves: .9, dry: .1 }, merged: { leaf: "#d9702a", leaves: .7, dry: .3 },
+  stale: { leaf: "#8a5a3c", leaves: .22, dry: .75 }, dead: { leaf: "#7a6a58", leaves: 0, dry: 1 }, gone: { leaf: "#8f5f38", leaves: .5, dry: 1 },
+};
+for (const l of Object.values(LOOK)) l.rgb = rgb(l.leaf);
+
+// The trunk keeps its height and place; shaping only straightens it.
+const TRUNK_A = [[0, -.15, 0], [.5, 2.2, .2], [-.55, 4.3, -.3], [.15, 6.7, .05]];
+const TRUNK_B = [[0, -.15, 0], [.12, 2.2, .06], [-.1, 4.4, -.06], [0, 6.7, 0]];
+const CROWN = { y: 5.35, wide: 2.45, tall: 1.8 };   // the rounded outline of a well-kept canopy
+// Scenery: never clickable, never counted. Real branches come after these.
+const SCENERY = ["trunk", "grass", "canopy", "yellowing", "litter", "fence", "bushes", "petals", "blossom"];
+const TRUNK = 0, GRASS = 1, CANOPY = 2, YELLOWING = 3, LITTER = 4, FENCE = 5, BUSHES = 6, PETALS = 7, BLOSSOM = 8;
+
+/* 0 is overgrown and 1 is well shaped. Merged branches are clutter that only needs clearing.
+   Dry and fallen ones count for less, because a person has to decide about them. */
+function shapeOf(roster) {
+  const all = [...roster.values()], clutter = all.reduce((n, s) => n + ({ merged: 1, gone: .5, stale: .25, dead: .25 }[s] || 0), 0);
+  const x = clamp((clutter / Math.max(1, all.length) - .08) / .34, 0, 1);
+  return 1 - x * x * (3 - 2 * x);
+}
+
+const tree = (() => {
+  const canvas = document.querySelector("canvas");
+  const gl = canvas.getContext("webgl2", { antialias: true, alpha: true, premultipliedAlpha: true });
+  if (!gl) return { plant() {}, face() {}, regrow() {}, show() { $("note").hidden = false; $("note").textContent = "This browser cannot show the 3D tree (WebGL 2 is off). The list has everything."; } };
+  const compile = (vertex, fragment) => {
+    const p = gl.createProgram();
+    for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) {
+      const s = gl.createShader(type);
+      gl.shaderSource(s, source); gl.compileShader(s);
+      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+      gl.attachShader(p, s);
+    }
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+    const at = {};
+    for (let i = 0; i < gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i++) { const { name } = gl.getActiveUniform(p, i); at[name] = gl.getUniformLocation(p, name); }
+    return { p, at };
+  };
+  const programs = { wood: compile(WOOD, PAINT), leaf: compile(LEAF, PAINT), ground: compile(GROUND, PAINT), woodShade: compile(WOOD, EMPTY), leafShade: compile(LEAF, EMPTY) };
+
+  function mesh(points, size, instanceSizes) {
+    const vao = gl.createVertexArray(), shape = gl.createBuffer(), copies = gl.createBuffer();
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, shape); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(points), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, size, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, copies);
+    const stride = instanceSizes.reduce((a, b) => a + b, 0); let offset = 0;
+    instanceSizes.forEach((n, i) => { gl.enableVertexAttribArray(i + 1); gl.vertexAttribPointer(i + 1, n, gl.FLOAT, false, stride * 4, offset * 4); gl.vertexAttribDivisor(i + 1, 1); offset += n; });
+    return { vertices: points.length / size, count: 0,
+      fill(data) { gl.bindBuffer(gl.ARRAY_BUFFER, copies); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.STATIC_DRAW); this.count = data.length / stride; },
+      draw() { gl.bindVertexArray(vao); if (instanceSizes.length) gl.drawArraysInstanced(gl.TRIANGLES, 0, this.vertices, this.count); else gl.drawArrays(gl.TRIANGLES, 0, this.vertices); } };
+  }
+  const tube = [], RINGS = 10, SIDES = 8;
+  for (let i = 0; i < RINGS; i++) for (let j = 0; j < SIDES; j++) {
+    const a = j / SIDES * Math.PI * 2, b = (j + 1) / SIDES * Math.PI * 2, s = i / RINGS, t = (i + 1) / RINGS;
+    tube.push(s, a, t, a, s, b, s, b, t, a, t, b);
+  }
+  // A folded leaf: two halves that meet along a lowered middle vein.
+  const vein = [[0, 0, 0], [0, .45, -.1], [0, 1, .03]], left = [-.36, .42, .05], right = [.36, .42, .05];
+  const leafShape = [vein[0], vein[1], left, left, vein[1], vein[2], vein[0], right, vein[1], right, vein[2], vein[1]].flat();
+  const disc = [];
+  for (let i = 0; i < 48; i++) { const a = i / 48 * Math.PI * 2, b = (i + 1) / 48 * Math.PI * 2; disc.push(0, 0, 0, 9 * Math.cos(b), 0, 9 * Math.sin(b), 9 * Math.cos(a), 0, 9 * Math.sin(a)); }
+  const wood = mesh(tube, 2, [3, 3, 3, 3, 3, 3, 3, 3, 4, 4]), leaves = mesh(leafShape, 3, [4, 4, 4, 4, 4]), ground = mesh(disc, 3, []);
+
+  const owners = gl.createTexture(), shadow = gl.createTexture(), shadowBuffer = gl.createFramebuffer(), SHADOW = 2048;
+  gl.bindTexture(gl.TEXTURE_2D, owners);
+  for (const f of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, f, gl.NEAREST);
+  gl.bindTexture(gl.TEXTURE_2D, shadow);
+  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, SHADOW, SHADOW);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, shadowBuffer);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, shadow, 0);
+  gl.drawBuffers([gl.NONE]);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+
+  const nobody = { roster: new Map(), shape: 0, turns: new Map() };
+  const world = { limbs: new Map(), trunkName: "", left: nobody, right: nobody, view: "left", split: .5, hot: null, filter: null, shape: 0, trunkGrow: 0, trunkHeat: 0, sweep: null };
+  const camera = { turn: .5, tilt: .13, zoom: 1, turnTo: null, idle: true };
+  const newLimb = () => ({ grow: 0, cut: 0, leaves: 1, heat: 0, rgb: [...LOOK.bud.rgb], dry: 0, turn: 0, pile: 0, swept: 0, wait: 0, ripe: false });
+  const wrap = a => ((a + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
+
+  /* ---- planting: build both shapes of every limb, plus the scenery */
+  function plant(names, trunkName, statusOf) {
+    const signature = JSON.stringify([trunkName, names.map(n => [n.name, statusOf(n.name) || ""])]);
+    if (signature === world.signature) return;
+    world.signature = signature; world.trunkName = trunkName;
+    const old = world.limbs, segments = [], foliage = [];
+    world.limbs = new Map();
+
+    const stick = (owner, a, b, r0, r1, from, to) => {
+      const chord = unit(add(sub(a[3], a[0]), sub(b[3], b[0]))), side = unit(cross(chord, Math.abs(chord[1]) > .8 ? [1, 0, 0] : [0, 1, 0]));
+      segments.push(...a.flat(), ...b.flat(), r0, r1, from, to, ...side, owner);
+    };
+    // `loose` is how unevenly the leaf tilts away from the surface it belongs to; `sway` is its movement in the wind.
+    const leaf = (owner, a, b, dir, size, appears, roll, { width = 1, face = [0, 1, 0], loose = .5, sway = 1, rank = roll() } = {}) =>
+      foliage.push(...a, owner, ...b, width, ...dir, size, rank, roll(), appears, sway, ...face, loose);
+    const ball = roll => { for (;;) { const v = [roll() * 2 - 1, roll() * 2 - 1, roll() * 2 - 1]; if (dot(v, v) < 1 && dot(v, v) > .01) return v; } };
+    const shell = roll => { const v = unit(ball(roll)); return [v, unit(add(cross(v, ball(roll)), [v[0] * .35, v[1] * .35 - .25, v[2] * .35]))]; };
+    const curve = (from, to, lift, bend = [0, 0, 0]) => {
+      const d = sub(to, from), flat = [d[0], 0, d[2]];
+      return [from, add(from, add(mul(flat, .35), [0, d[1] * .15 + lift, 0])), add(add(from, bend), add(mul(flat, .72), [0, d[1] * .55 + lift, 0])), to];
+    };
+
+    /* trunk and roots */
+    const r = dice("trunk");
+    stick(TRUNK, TRUNK_A, TRUNK_B, .46, .09, 0, .7);
+    for (let k = 0; k < 7; k++) {
+      const a = k / 7 * 6.283 + r() * .5, l = mix(.8, 1.35, r()), d = [Math.cos(a), 0, Math.sin(a)];
+      const c = [[d[0] * .16, .7, d[2] * .16], [d[0] * .4, .28, d[2] * .4], add(mul(d, l * .7), [0, .06, 0]), add(mul(d, l), [0, -.1, 0])];
+      stick(TRUNK, c, c, .24, .04, 0, .3);
+    }
+
+    /* The canopy is the trunk's own foliage. Its clusters sit evenly on a rounded outline in the
+       shaped tree; in the overgrown one they are sparse, sagging and heavier on one side. */
+    const CLUSTERS = 40;
+    for (let k = 0; k < CLUSTERS; k++) {
+      const y = 1 - 2 * (k + .5) / CLUSTERS;
+      if (y < -.72) continue;
+      const a = k * 2.39996, w = Math.sqrt(1 - y * y), out = [Math.cos(a) * w, y, Math.sin(a) * w];
+      const b = [out[0] * CROWN.wide, CROWN.y + out[1] * CROWN.tall, out[2] * CROWN.wide], size = mix(.82, 1.02, r());
+      const lean = .5 + .5 * Math.cos(a - 2.2), pull = mix(.62, 1.12, lean * .6 + r() * .4), thin = clamp(.62 - lean * .45 + (r() - .5) * .3, .05, .7);
+      const at = [b[0] * pull, b[1] + (r() - .6) * .9, b[2] * pull], joint = clamp(mix(.6, .97, (y + .72) / 1.72), 0, .99);
+      stick(CANOPY, curve(bez(TRUNK_A, joint), at, .1), curve(bez(TRUNK_B, joint), b, .25), .075, .02, .55, .8);
+      for (let i = 0; i < 150; i++) {
+        const [v, dir] = shell(r), deep = mix(.72, 1, r());
+        leaf(CANOPY, add(at, mul(v, size * deep * .85)), add(b, mul(v, size * deep)), dir, mix(.24, .36, r()), .68 + r() * .16, r, { face: unit(add(v, mul(out, .8))), rank: thin + (1 - thin) * r() });
+      }
+      for (let i = 0; i < 12; i++) { const [v, dir] = shell(r), p = add(at, mul(v, size * .95)); leaf(YELLOWING, p, p, dir, mix(.22, .32, r()), .8, r, { face: v }); }
+    }
+
+    /* real branches */
+    const all = names.filter(n => n.name !== trunkName).sort((a, b) => a.last - b.last || (a.name < b.name ? -1 : 1));
+    const n = all.length, per = Math.round(clamp(2600 / Math.max(1, n), 24, 240)), slim = clamp(1.15 - n / 120, .45, 1);
+    const isDry = name => ["stale", "dead", "gone"].includes(statusOf(name)), rank = { dry: 0, green: 0 };
+    const total = { dry: all.filter(l => isDry(l.name)).length, green: all.filter(l => !isDry(l.name)).length };
+    all.forEach((branch, i) => {
+      const { name } = branch, roll = dice(name), dry = isDry(name), kind = dry ? "dry" : "green", id = SCENERY.length + world.limbs.size * 2;
+      const u = n === 1 ? .5 : i / (n - 1), v = (rank[kind]++ + .5) / Math.max(1, total[kind]), long = ["develop", "main", "master"].includes(name);
+      // Overgrown: attached by age, but reaching any which way. Older branches grow lower.
+      const ha = mix(.3, .82, u) + (roll() - .5) * .02, azB = i * 2.39996, azA = azB + (roll() - .5) * 1.3 + .45 * Math.sin(azB), at = bez(TRUNK_A, ha);
+      const reach = mix(3.3, 2.3, u) * mix(.72, 1.25, roll()), outA = [Math.cos(azA), 0, Math.sin(azA)], acrossA = [-outA[2], 0, outA[0]];
+      const a = curve(at, add(at, add(mul(outA, reach), [0, reach * mix(-.12, .62, roll()), 0])), reach * .08, mul(acrossA, (roll() - .5) * reach * .6));
+      // Shaped: green limbs arch up to the edge of the canopy; dry ones wait below it, in plain sight.
+      const outB = [Math.cos(azB), 0, Math.sin(azB)], hb = dry ? mix(.27, .4, v) : mix(.4, .74, v), bt = bez(TRUNK_B, hb);
+      const level = dry ? 0 : mix(-.62, .5, v), rim = dry ? mix(2.5, 2.9, roll()) : CROWN.wide * Math.sqrt(1 - level * level) + .62;
+      const tipB = add(mul(outB, rim), [0, dry ? bt[1] + mix(-.1, .35, roll()) : CROWN.y + level * CROWN.tall, 0]), b = curve(bt, tipB, dry ? .12 : .3);
+      const thick = (long ? .2 : .15) * slim, paths = [[a, b, .5, .55]];
+      stick(id, a, b, thick, thick * .18, 0, .55);
+      for (let k = 0; k < 6; k++) {
+        const s = mix(.35, .95, k / 5), sign = k % 2 ? 1 : -1, l = reach * mix(.42, .24, s) * mix(.7, 1.35, roll()), spread = mix(.5, 1.1, roll()), climb = mix(-.1, .9, roll());
+        const twig = (path, out, length, up) => { const from = bez(path, s), across = [-out[2], 0, out[0]]; return curve(from, add(from, mul(unit(add(add(mul(out, .6), mul(across, sign * spread)), [0, up, 0])), length)), length * .08); };
+        const ta = twig(a, outA, l, climb), tb = twig(b, outB, dry ? l : l * .75, mix(.2, .6, climb)), born = .55 * s;
+        stick(id, ta, tb, thick * mix(.42, .2, s), thick * .06, born, born + .36);
+        paths.push([ta, tb, .25, born + .25]);
+      }
+      for (let k = 0; k < per; k++) {
+        const [pa, pb, least, born] = paths[k % paths.length], t = mix(least, 1, roll()), [v, dir] = shell(roll), loose = mul(ball(roll), .22);
+        const puff = add(tipB, mul(v, mix(.55, .92, roll()) * (n > 40 ? .7 : 1)));
+        leaf(id, add(bez(pa, t), loose), dry ? add(bez(pb, t), mul(loose, .6)) : puff, dir, mix(.2, .34, roll()), Math.min(.86, born + roll() * .1), roll, { face: unit(add(v, mul(outB, .6))) });
+      }
+      // A branch that is already gone from the remote lies on the grass as a drift of dry leaves.
+      const far = mix(2.3, 4.1, roll()), spot = [Math.cos(azB) * far, .02, Math.sin(azB) * far];
+      if (statusOf(name) === "gone") for (let k = 0; k < 70; k++) {
+        const v = ball(roll), p = add(spot, [v[0] * .62, .02 + .16 * (1 - Math.hypot(v[0], v[2])) * roll(), v[2] * .62]);
+        leaf(id + 1, p, p, unit([v[0] + .2, .12, v[2]]), mix(.2, .32, roll()), 0, roll, { loose: .35, sway: .15 });
+      }
+      const limb = old.get(name) || { now: newLimb() };
+      world.limbs.set(name, Object.assign(limb, { id, a, b, azA, azB, height: ha * .7, dry, spot }));
+    });
+
+    /* garden */
+    const g = dice("garden"), around = (near, far) => { const a = g() * 6.283, d = mix(near, far, Math.sqrt(g())); return [Math.cos(a) * d, 0, Math.sin(a) * d]; };
+    for (let k = 0; k < 1900; k++) { const p = around(1.1, 6.6); leaf(GRASS, add(p, [0, -.02, 0]), add(p, [0, -.02, 0]), unit([(g() - .5) * .7, 1, (g() - .5) * .7]), mix(.13, .3, g()), 0, g, { width: .3, loose: 1 }); }
+    for (let k = 0; k < 320; k++) { const p = add(around(.7, 4.4), [0, .03, 0]); leaf(LITTER, p, p, unit([g() - .5, .06, g() - .5]), mix(.18, .3, g()), 0, g, { loose: .3, sway: .1 }); }
+    for (let k = 0; k < 9; k++) {
+      const a = k * .698 + .2, p = [Math.cos(a) * 5, .22, Math.sin(a) * 5], size = mix(.36, .55, g());
+      for (let i = 0; i < 70; i++) { const [v, dir] = shell(g), at = add(p, mul(v, size)); leaf(BUSHES, at, add(at, [0, .12, 0]), dir, mix(.16, .24, g()), 0, g, { face: v }); }
+    }
+    for (let k = 0; k < 90; k++) {
+      const p = around(1.7, 5.1), h = mix(.2, .34, g()), top = add(p, [0, h, 0]), id = k % 3 ? PETALS : BLOSSOM, rank = g();
+      for (let i = 0; i < 5; i++) { const a = i * 1.2566; leaf(id, p, top, unit([Math.cos(a), .35, Math.sin(a)]), .12, 0, g, { width: 1.5, loose: 0, sway: .3, rank }); }
+    }
+    const POSTS = 26, post = k => { const a = k / POSTS * 6.2832; return [Math.cos(a) * 5.75, 0, Math.sin(a) * 5.75]; }, straight = (p, q) => [p, add(p, mul(sub(q, p), .33)), add(p, mul(sub(q, p), .67)), q];
+    for (let k = 0; k < POSTS; k++) {
+      const p = post(k), up = straight(p, add(p, [0, .62, 0])); stick(FENCE, up, up, .06, .05, 0, .3);
+      for (const h of [.24, .47]) { const rail = straight(add(p, [0, h, 0]), add(post(k + 1), [0, h, 0])); stick(FENCE, rail, rail, .032, .032, 0, .3); }
+    }
+    wood.fill(segments); leaves.fill(foliage);
+    if (names.length) buildLabels();
+  }
+
+  /* ---- states: `now` moves toward a side; the compare view shows both sides at rest */
+
+  /* Turn the limbs that remain so they stand at equal angles, moving each as little as possible.
+     Green and dry limbs are balanced apart, because they live at different heights. */
+  function balance(roster) {
+    const turns = new Map();
+    for (const dry of [false, true]) {
+      const kept = [...world.limbs].filter(([name, l]) => l.dry === dry && roster.has(name) && roster.get(name) !== "gone").map(([name, l]) => ({ name, at: wrap(l.azB) })).sort((a, b) => a.at - b.at);
+      const gap = 2 * Math.PI / Math.max(1, kept.length);
+      const x = kept.reduce((s, k, i) => s + Math.cos(k.at - i * gap), 0), y = kept.reduce((s, k, i) => s + Math.sin(k.at - i * gap), 0), base = Math.atan2(y, x);
+      kept.forEach((k, i) => turns.set(k.name, wrap(base + i * gap - k.at)));
+    }
+    return turns;
+  }
+  const side = roster => ({ roster, shape: [...roster.values()].every(Boolean) && roster.size ? shapeOf(roster) : 0, turns: balance(roster) });
+
+  function goal(name, { roster, turns }) {
+    const status = roster.get(name), look = LOOK[status || "bud"], gone = status === "gone";
+    return { grow: 1, cut: !roster.has(name) || gone ? 1 : 0, leaves: look.leaves, rgb: look.rgb, dry: look.dry, turn: turns.get(name) || 0, pile: gone ? 1 : 0, swept: roster.has(name) ? 0 : 1, heat: 0 };
+  }
+
+  const PLAIN = { grow: 1, cut: 0, leaves: 1, heat: 0, rgb: [1, 1, 1], dry: 0 };
+  function table(shape, grown, stateOf, sweep = null) {
+    const size = SCENERY.length + world.limbs.size * 2, data = new Float32Array(size * 16), p = palette(), messy = 1 - shape;
+    const put = (id, o, pivot = [0, 0, 0], azimuth = 0, turn = 0) => {
+      data.set([o.grow, o.cut, o.leaves, o.heat], id * 4); data.set([...o.rgb, o.dry], (size + id) * 4);
+      data.set([...pivot, azimuth], (size * 2 + id) * 4); data.set([turn, o.keep || 0], (size * 3 + id) * 4);
+    };
+    const blend = (a, b) => rgb(a).map((c, i) => mix(c, rgb(b)[i], shape));
+    put(TRUNK, { ...PLAIN, grow: grown, heat: world.trunkHeat });
+    put(GRASS, { ...PLAIN, rgb: blend(...p.grass).map(c => c * 1.12) });
+    put(CANOPY, { ...PLAIN, grow: grown, leaves: mix(.42, 1.02, shape), rgb: blend("#7f8a42", "#2c8447"), heat: world.trunkHeat * .4 });
+    // Dead leaves above the `keep` share are carried off by a sweep; the rest of the clutter stays.
+    const dead = { ...PLAIN, grow: grown, ...(sweep ? { leaves: sweep.from, keep: sweep.keep, cut: sweep.cut } : { leaves: messy * 1.05 - .04 }) };
+    put(YELLOWING, { ...dead, rgb: rgb("#cf9a34") });
+    put(LITTER, { ...dead, rgb: rgb("#a8672f") });
+    put(FENCE, { ...PLAIN, dry: .8 });
+    put(BUSHES, { ...PLAIN, leaves: mix(.45, 1.02, shape), rgb: blend("#8a8a4c", "#3f8a4a") });
+    put(PETALS, { ...PLAIN, leaves: shape * 1.05 - .04, rgb: rgb("#f6f1ea") });
+    put(BLOSSOM, { ...PLAIN, leaves: shape * 1.05 - .04, rgb: rgb("#e2788f") });
+    for (const [name, limb] of world.limbs) {
+      const o = stateOf(name, limb), pivot = mixed(limb.a[0], limb.b[0], shape);
+      put(limb.id, o, pivot, mix(limb.azA, limb.azB, shape), o.turn * shape);
+      put(limb.id + 1, { ...PLAIN, grow: o.pile, cut: o.swept, rgb: LOOK.gone.rgb, heat: o.heat });
+    }
+    return data;
+  }
+  const mixed = (a, b, t) => [mix(a[0], b[0], t), mix(a[1], b[1], t), mix(a[2], b[2], t)];
+  /* Where a point of a real branch is right now, for labels and clicks. */
+  function point(limb, t) {
+    if (limb.now.pile > .5) return add(limb.spot, [0, .2, 0]);
+    const s = world.shape, p = mixed(bez(limb.a, t), bez(limb.b, t), s), pivot = mixed(limb.a[0], limb.b[0], s), a = limb.now.turn * s, d = sub(p, pivot);
+    return add(pivot, [d[0] * Math.cos(a) - d[2] * Math.sin(a), d[1], d[0] * Math.sin(a) + d[2] * Math.cos(a)]);
+  }
+
+  /* ---- labels, hidden where they would overlap */
+  let labels = [];
+  function buildLabels() {
+    labels = [...world.limbs].map(([name, limb]) => ({ name, limb, node: el("span", { className: "label" }, name) }));
+    labels.unshift({ name: world.trunkName, limb: null, node: el("span", { className: "label" }, world.trunkName) });
+    $("labels").replaceChildren(...labels.map(l => l.node));
+    for (const l of labels) { l.w = l.node.offsetWidth; l.h = l.node.offsetHeight; }
+  }
+  const spotOf = (l, t) => l.limb ? point(l.limb, t) : mixed(bez(TRUNK_A, t), bez(TRUNK_B, t), world.shape);
+  const visible = l => !l.limb ? world.trunkGrow > .45 : l.limb.now.pile > .5 ? l.limb.now.swept < .2 : l.limb.now.grow > .45 && l.limb.now.cut < .02;
+  const cutting = l => l.limb && l.limb.now.pile < .5 && l.limb.now.cut > 0 && l.limb.now.cut < .4 && !world.left.roster.get(l.name)?.startsWith("gone");
+  const project = (m, p) => { const w = m[3] * p[0] + m[7] * p[1] + m[11] * p[2] + m[15];
+    return [(m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12]) / w * .5 + .5, .5 - (m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13]) / w * .5, w]; };
+  let matrix = new Float32Array(16), distance = 17, frame = 0;
+  function placeLabels(width, height) {
+    const taken = [], comparing = world.view === "compare";
+    for (const l of labels) {
+      l.cutting = cutting(l);
+      const p = project(matrix, l.cutting ? point(l.limb, .06) : spotOf(l, l.limb ? .86 : .16));
+      l.x = clamp(p[0] * width - l.w / 2, 6, Math.max(6, width - l.w - 6)); l.y = p[1] * height - l.h / 2; l.depth = p[2];
+      l.node.style.transform = `translate(${l.x.toFixed(1)}px, ${l.y.toFixed(1)}px)`;
+    }
+    if (frame % 8) return;
+    const top = $("heading").offsetHeight + 24, bottom = height - $("stage").offsetHeight - 36;
+    for (const l of [...labels].sort((a, b) => (b.name === world.hot || b.cutting) - (a.name === world.hot || a.cutting) || a.depth - b.depth)) {
+      const hot = l.name === world.hot || l.cutting;
+      const clear = !taken.some(t => l.x < t.x + t.w + 4 && t.x < l.x + l.w + 4 && l.y < t.y + t.h + 3 && t.y < l.y + l.h + 3);
+      l.on = !comparing && (visible(l) || l.cutting) && (hot || (clear && l.y > top && l.y + l.h < bottom && l.depth < distance + 1));
+      if (l.on) taken.push(l);
+      l.node.className = `label${l.on ? " on" : ""}${hot && l.on ? " hot" : ""}`;
+      const text = l.cutting ? `✂️ ${l.name}` : l.name;
+      if (l.node.textContent !== text) l.node.textContent = text;
+    }
+  }
+
+  /* ---- pointer: drag to turn, wheel to zoom, click a real branch to open it */
+  let drag = null;
+  function pick(event) {
+    if (world.view === "compare") return null;
+    const box = canvas.getBoundingClientRect(), x = event.clientX - box.left, y = event.clientY - box.top;
+    const named = labels.find(l => l.on && x >= l.x && x <= l.x + l.w && y >= l.y && y <= l.y + l.h);
+    if (named) return named.name;
+    let best = null, near = 24;
+    for (const l of labels) {
+      if (!visible(l)) continue;
+      for (let t = .1; t <= 1; t += .1) {
+        const p = project(matrix, spotOf(l, t)), d = Math.hypot(p[0] * box.width - x, p[1] * box.height - y) + (p[2] - distance) * 1.5;
+        if (d < near) { near = d; best = l.name; }
+      }
+    }
+    return best;
+  }
+  const hover = e => { const name = pick(e); heat(name); tip(e.pointerType === "mouse" ? name : null, e.clientX, e.clientY); canvas.classList.toggle("over", !!name); };
+  canvas.addEventListener("pointerdown", e => { drag = { x: e.clientX, y: e.clientY, moved: 0 }; canvas.setPointerCapture(e.pointerId); });
+  canvas.addEventListener("pointermove", e => {
+    if (!drag) return hover(e);
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    drag.moved += Math.abs(dx) + Math.abs(dy); drag.x = e.clientX; drag.y = e.clientY;
+    if (drag.moved > 4) { tip(null); camera.idle = false; camera.turnTo = null; camera.turn += dx * .007; camera.tilt = clamp(camera.tilt + dy * .005, -.02, 1.1); }
+  });
+  canvas.addEventListener("pointerup", e => { if (drag && drag.moved <= 4) { const name = pick(e); if (name) choose(name); } drag = null; });
+  canvas.addEventListener("pointercancel", () => { drag = null; });
+  canvas.addEventListener("pointerleave", () => { if (!drag) { heat(null); tip(null); } });
+  canvas.addEventListener("wheel", e => { e.preventDefault(); camera.zoom = clamp(camera.zoom * Math.exp(-e.deltaY * .001), .6, 2.6); }, { passive: false });
+
+  /* ---- movement */
+  function step(dt) {
+    const toward = (a, b, rate) => calm ? b : a + clamp(b - a, -rate * dt, rate * dt), ease = rate => calm ? 1 : 1 - Math.exp(-dt * rate);
+    const to = world.view === "right" ? world.right : world.left;
+    // While remotes are being fetched the trunk rises slowly; the rest waits for the branch list.
+    world.trunkGrow = world.trunkName ? toward(world.trunkGrow, 1, .34) : toward(world.trunkGrow, .5, .16 * (.55 - world.trunkGrow));
+    world.trunkHeat = toward(world.trunkHeat, world.hot && world.hot === world.trunkName ? 1 : 0, 6);
+    let sawing = false;
+    for (const [name, limb] of world.limbs) {
+      const o = limb.now, g = goal(name, to), status = to.roster.get(name), reached = world.trunkGrow > limb.height;
+      // An unchecked branch waits as a short shoot; it shows its health only after growing.
+      o.grow = toward(o.grow, !reached ? 0 : to.roster.has(name) && !status ? Math.max(o.grow, .22) : 1, .62);
+      if (o.grow > .92 && status) o.ripe = true;
+      const look = o.ripe ? g : { ...g, rgb: LOOK.bud.rgb, leaves: 1, dry: 0, cut: to.roster.has(name) ? 0 : 1, pile: 0 };
+      o.rgb = o.rgb.map((c, i) => mix(c, look.rgb[i], ease(2.2))); o.leaves = mix(o.leaves, look.leaves, ease(2.2)); o.dry = mix(o.dry, look.dry, ease(2.2));
+      if (look.cut > o.cut && o.wait > 0 && !calm) { o.wait -= dt; sawing = true; } else o.cut = toward(o.cut, look.cut, look.cut ? .55 : .8);
+      if (o.cut > 0 && o.cut < .5 && look.cut) sawing = true;
+      o.pile = look.pile ? (o.cut > .7 ? toward(o.pile, 1, 1.2) : o.pile) : g.swept ? o.pile : toward(o.pile, 0, 1.2);
+      o.swept = toward(o.swept, g.swept, .55);
+      o.turn = mix(o.turn, look.turn, ease(1.4));
+      o.heat = toward(o.heat, name === world.hot || (world.filter && world.filter(name)) ? 1 : 0, 6);
+    }
+    // First the saw, then the new growth: the canopy fills in once the cut limbs are falling.
+    if (!(sawing && to.shape > world.shape)) world.shape = calm ? to.shape : mix(toward(world.shape, to.shape, .3), to.shape, 1 - Math.exp(-dt * .5));
+    if (to.shape < world.shape - .01 || calm) world.sweep = null;
+    else if (!world.sweep && !sawing && to.shape > world.shape + .04) world.sweep = { from: (1 - world.shape) * 1.05 - .04, keep: (1 - to.shape) * 1.05 - .04, cut: 0 };
+    if (world.sweep) { world.sweep.cut = Math.min(1, world.sweep.cut + dt * .42); if (world.sweep.cut === 1 && to.shape - world.shape < .03) world.sweep = null; }
+    if (camera.turnTo !== null) { camera.turn = mix(camera.turn, camera.turnTo, ease(4)); if (Math.abs(camera.turn - camera.turnTo) < .01) camera.turnTo = null; }
+    else if (camera.idle && !calm && !world.hot) camera.turn += dt * .06;
+  }
+
+  /* ---- drawing */
+  const palette = () => night.matches ? NIGHT : DAY;
+  function render(now) {
+    const width = canvas.clientWidth, height = canvas.clientHeight, ratio = Math.min(devicePixelRatio || 1, 1.75);
+    const w = Math.round(width * ratio), h = Math.round(height * ratio);
+    if (!w || !h) return;
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+    const aspect = width / height, middle = [0, 3.85, 0];
+    distance = 17.4 * Math.max(1, .95 / aspect) / camera.zoom;
+    const eye = add(middle, mul([Math.cos(camera.turn) * Math.cos(camera.tilt), Math.sin(camera.tilt), Math.sin(camera.turn) * Math.cos(camera.tilt)], distance));
+    eye[1] = Math.max(.4, eye[1]);
+    matrix = times(perspective(.62, aspect, .5, 60), lookAt(eye, middle));
+    // The sun stays over the viewer's shoulder, so the side being looked at is never in the dark.
+    const a = camera.turn + .75, sun = unit([Math.cos(a), 1.15, Math.sin(a)]), sunView = times(ortho(7.4, 1, 30), lookAt(add([0, 3, 0], mul(sun, 14)), [0, 3, 0]));
+    const time = calm ? 0 : now / 1000;
+
+    const scene = (data, shape, from, to) => {
+      const p = palette(), size = data.length / 16, grass = rgb(p.grass[0]).map((c, i) => mix(c, rgb(p.grass[1])[i], shape));
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, owners);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, size, 4, 0, gl.RGBA, gl.FLOAT, data);
+      const use = (program, view) => {
+        const { p: id, at } = program; gl.useProgram(id);
+        gl.uniformMatrix4fv(at.uView, false, view);
+        if (at.uOwners) gl.uniform1i(at.uOwners, 0);
+        if (at.uTime) gl.uniform1f(at.uTime, time);
+        if (at.uShape) gl.uniform1f(at.uShape, shape);
+        if (at.uWood) { gl.uniform3fv(at.uWood, rgb(p.wood)); gl.uniform3fv(at.uDry, rgb(p.dryWood)); }
+        if (at.uGrass) gl.uniform3fv(at.uGrass, grass);
+        if (at.uShadow) {
+          gl.uniform1i(at.uShadow, 1); gl.uniformMatrix4fv(at.uSunView, false, sunView); gl.uniform3fv(at.uSun, sun);
+          gl.uniform3fv(at.uSunColor, p.sun); gl.uniform3fv(at.uSkyColor, p.sky); gl.uniform3fv(at.uBounce, p.bounce); gl.uniform3fv(at.uSoil, rgb(p.soil));
+        }
+      };
+      gl.enable(gl.DEPTH_TEST); gl.disable(gl.SCISSOR_TEST);
+      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, null);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, shadowBuffer); gl.viewport(0, 0, SHADOW, SHADOW); gl.clear(gl.DEPTH_BUFFER_BIT);
+      use(programs.woodShade, sunView); wood.draw(); use(programs.leafShade, sunView); leaves.draw();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, w, h);
+      gl.enable(gl.SCISSOR_TEST); gl.scissor(Math.round(from * w), 0, Math.round((to - from) * w), h);
+      gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      gl.bindTexture(gl.TEXTURE_2D, shadow);
+      use(programs.ground, matrix); ground.draw();
+      use(programs.wood, matrix); wood.draw(); use(programs.leaf, matrix); leaves.draw();
+    };
+    if (world.view === "compare") {
+      const half = s => table(s.shape, 1, name => goal(name, s));
+      scene(half(world.left), world.left.shape, 0, world.split);
+      scene(half(world.right), world.right.shape, world.split, 1);
+    } else scene(table(world.shape, world.trunkGrow, (_, limb) => limb.now, world.sweep), world.shape, 0, 1);
+    placeLabels(width, height);
+  }
+
+  plant([], "", () => null);
+  let last = performance.now();
+  (function loop(now) {
+    step(clamp((now - last) / 1000, 0, .05)); last = now;
+    render(now); frame++;
+    requestAnimationFrame(loop);
+  })(last);
+
+  return {
+    plant,
+    /* `left` and `right` map each branch name to its status; `view` picks a side, or "compare". */
+    show({ left, right, view, filter }) {
+      const before = world.view === "right" ? world.right : world.left;
+      if (view !== world.view) camera.idle = false;      // hold the camera still so the two states can be compared
+      Object.assign(world, { left: side(left), right: side(right), view, filter });
+      const after = view === "right" ? world.right : world.left;
+      const cut = [...world.limbs].filter(([name, l]) => before.roster.has(name) && !after.roster.has(name) && l.now.cut === 0);
+      cut.forEach(([, l], i) => { l.now.wait = i * Math.min(.3, 2 / cut.length); });
+    },
+    get hot() { return world.hot; }, set hot(name) { world.hot = name; },
+    set split(x) { world.split = x; },
+    face(name) {
+      const limb = world.limbs.get(name);
+      if (!limb) return;
+      const at = limb.now.pile > .5 ? limb.azB : mix(limb.azA, limb.azB, world.shape) + limb.now.turn * world.shape;
+      camera.idle = false; camera.turnTo = camera.turn + wrap(at + .5 - camera.turn);
+    },
+    regrow() { world.trunkGrow = 0; world.shape = 0; world.sweep = null; camera.idle = true; for (const l of world.limbs.values()) l.now = newLimb(); },
+  };
+})();
+
+if (BOOT.data) take(BOOT.data); else poll();
+</script>
+</body>
+</html>
