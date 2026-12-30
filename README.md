@@ -17,7 +17,11 @@ The goal is a healthy repository, not a small one. A healthy repository gets the
 - **Shows it as a 3D tree** that grows during the scan and compares before with after.
 - **Has no dependencies**: one Python file, and one HTML page drawn with plain WebGL 2.
 
-To try the tree without a repository, download [docs/demo.html](docs/demo.html) and open it in a browser. It is a view-only copy with demo data.
+To try it without installing anything, open the website in [`site/`](site). It runs the real dashboard in your browser on a recorded demo repository, with a short guide from installing to maintaining your tree:
+
+```bash
+python3 -m http.server 8000 --bind 127.0.0.1 -d site    # then open http://127.0.0.1:8000
+```
 
 ## Quick start
 
@@ -152,7 +156,9 @@ A scan of 1,500 branches takes about 11 seconds on an 8-core computer.
 | `gitgardener.py` | Scanner, rules, cleanup, verification, command line and local server |
 | `dashboard.html` | The 3D tree and the dashboard |
 | `test_gitgardener.py` | 70 tests, run against real temporary Git repositories |
-| `docs/` | Screenshot and the view-only demo |
+| `site/` | The demo website. `python3 site/build.py` records it again after a change to the tool |
+| `vercel.json` | Tells Vercel to publish `site/` as it is, with no build |
+| `docs/` | Screenshot and a view-only copy made with `--save` |
 
 ## Tests
 

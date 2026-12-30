@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Git Gardener: live demo</title>
+<meta name="description" content="Try Git Gardener in your browser. It shows a Git repository as a 3D tree, explains every branch, and prunes only what you approve.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E🌱%3C/text%3E%3C/svg%3E">
+<style>
+:root {
+  color-scheme: light dark;
+  --surface: light-dark(#fbfcf8, #141d1c); --raised: light-dark(#eef2e9, #1f2b29); --line: light-dark(#d3dccd, #32413d);
+  --ink: light-dark(#1a2a21, #e5ece5); --soft: light-dark(#51625a, #a3b3ab);
+  --accent: light-dark(#1c6b40, #7fcf9b); --on-accent: light-dark(#ffffff, #0e1a14); --warn: light-dark(#9a3412, #f4a27a);
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; margin: 0; }
+body { display: grid; grid-template: auto minmax(0, 1fr) / 340px minmax(0, 1fr); color: var(--ink); background: var(--surface);
+  font: 15px/1.5 Seravek, "Gill Sans Nova", Ubuntu, Calibri, "Segoe UI", "Source Sans Pro", sans-serif; }
+button { font: inherit; color: inherit; cursor: pointer; }
+a { color: var(--accent); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+header { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; padding: 9px 20px; border-bottom: 1px solid var(--line); }
+header b { font-size: 17px; font-weight: 600; white-space: nowrap; }
+header .tag { padding: 1px 10px; border-radius: 9px; background: var(--accent); color: var(--on-accent); font-size: 13px; }
+header a { margin-left: auto; padding: 6px 0; white-space: nowrap; }
+
+#guide { overflow-y: auto; border-right: 1px solid var(--line); padding: 20px 0 24px; }
+#guide > h1, #guide > p { margin: 0; padding: 0 20px; }
+h1 { font-size: 24px; line-height: 1.2; font-weight: 600; text-wrap: balance; }
+#guide > p { margin-top: 8px; color: var(--soft); font-size: 14px; }
+ol { list-style: none; margin: 18px 0 0; padding: 0; border-bottom: 1px solid var(--line); }
+li { border-top: 1px solid var(--line); }
+li h2 { margin: 0; font: inherit; }
+li h2 button { display: grid; grid-template-columns: 26px 1fr; width: 100%; padding: 11px 20px; border: 0; background: none; text-align: left; font-weight: 500; }
+li h2 button:hover { background: var(--raised); }
+li h2 span { color: var(--soft); font-variant-numeric: tabular-nums; font-weight: 400; }
+li h2 button[aria-expanded=true] { background: var(--raised); box-shadow: inset 4px 0 var(--accent); }
+.body { padding: 6px 20px 18px 46px; background: var(--raised); box-shadow: inset 4px 0 var(--accent); font-size: 14px; }
+.body p { margin: 0 0 10px; }
+.command { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; margin: 0 0 10px; }
+code { font: 12.5px/1.5 ui-monospace, "Cascadia Code", Menlo, Consolas, monospace; }
+.command code { overflow-wrap: anywhere; align-self: stretch; padding: 7px 10px; border-radius: 7px; background: var(--surface); }
+.command button { align-self: start; } .command button, .plain { border: 1px solid var(--line); border-radius: 8px; background: var(--surface); padding: 4px 10px; font-size: 13px; }
+.go { border: 1px solid var(--accent); border-radius: 9px; background: var(--accent); color: var(--on-accent); padding: 8px 14px; }
+.buttons { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; } .buttons .plain { padding: 8px 14px; font-size: 14px; border-radius: 9px; }
+.key { display: grid; gap: 4px; margin: 0 0 12px; }
+.key button { display: grid; grid-template-columns: 14px 1fr; gap: 2px 10px; align-items: baseline; padding: 7px 10px; border: 1px solid transparent; border-radius: 9px; background: var(--surface); text-align: left; }
+.key button:hover, .key button[aria-pressed=true] { border-color: var(--accent); }
+.key i { width: 12px; height: 12px; border-radius: 4px 0; background: var(--leaf); align-self: center; }
+.key span { grid-column: 2; color: var(--soft); font-size: 13px; line-height: 1.35; }
+iframe { width: 100%; height: 100%; border: 0; display: block; }
+
+@media (max-width: 1100px) { body { grid-template-columns: 300px minmax(0, 1fr); } .body { padding-left: 20px; } }
+@media (max-width: 760px) {
+  html, body { height: auto; } body { display: block; }
+  header { position: sticky; top: 0; z-index: 1; background: var(--surface); padding: 9px 16px; }
+  #guide { border: 0; } #guide > h1, #guide > p, li h2 button { padding-left: 16px; padding-right: 16px; } .body { padding: 6px 16px 18px; }
+  #garden { height: calc(100vh - 48px); height: calc(100svh - 48px); scroll-margin-top: 48px; border-top: 1px solid var(--line); }
+}
+</style>
+</head>
+<body>
+<header><b>🌱 Git Gardener</b><span class="tag">Demo</span><a href="https://github.com/Miten-kumar/git-gardener">Code on GitHub</a></header>
+
+<main id="guide">
+  <h1>See your Git branches as a living tree</h1>
+  <p>This is the real dashboard on a demo repository. Everything runs in your browser on recorded scans, so you can prune freely.</p>
+  <ol>
+    <li data-view="start"><h2><button><span>1</span>Install</button></h2><div class="body">
+      <p>You need Python 3.10+ and Git 2.38+. There are no other packages.</p>
+      <div class="command"><code>git clone https://github.com/Miten-kumar/git-gardener.git</code></div>
+      <div class="command"><code>cd git-gardener</code></div>
+      <p>Optional: sign in to the GitHub CLI (<code>gh</code>), and it reads your pull requests too.</p>
+      <div class="buttons"><button class="go" data-next>Next: scan a repository</button></div></div></li>
+
+    <li data-view="scan"><h2><button><span>2</span>Scan a repository</button></h2><div class="body">
+      <p>One command opens the dashboard and starts the scan.</p>
+      <div class="command"><code>python3 gitgardener.py dashboard -C /path/to/repo</code></div>
+      <p>The tree grows while branches are checked. The trunk is your main branch, each labelled limb is one real branch, and older branches sit lower.</p>
+      <p>It starts in <b>Suggestion Only</b>, a mode that never changes the repository.</p>
+      <div class="buttons"><button class="go" data-go="scan">Watch it grow again</button></div></div></li>
+
+    <li data-view="start"><h2><button><span>3</span>Read the tree</button></h2><div class="body">
+      <p>The colour of a limb tells you its condition. Choose one to find it on the tree.</p>
+      <div class="key">
+        <button data-go="show" data-group="healthy" style="--leaf:#4fa845"><i></i><b>Healthy</b><span>In use or protected</span></button>
+        <button data-go="show" data-group="attention" style="--leaf:#dfc02a"><i></i><b>Needs attention</b><span>Has conflicts, or differs from its remote copy</span></button>
+        <button data-go="show" data-group="merged" style="--leaf:#cf6f2b"><i></i><b>Merged</b><span>The work is already in the main branch</span></button>
+        <button data-go="show" data-group="dry" style="--leaf:#8a6a4c"><i></i><b>Dry</b><span>Not merged and quiet for 30 days or more</span></button>
+        <button data-go="show" data-group="fallen" style="--leaf:#a4552e"><i></i><b>Fallen</b><span>Deleted on the remote, but never merged</span></button>
+      </div>
+      <p>In the list, open a branch and choose Compare to see its commits.</p></div></li>
+
+    <li data-view="advice"><h2><button><span>4</span>Get advice</button></h2><div class="body">
+      <p>Every branch gets <b>Keep</b>, <b>Review</b> or <b>Safe to delete</b>, with the reason. Safe needs proof that the work reached a base branch, also after a squash or rebase merge.</p>
+      <p>The Advice tab lists what is wrong, why it matters, the risk, and the Git commands.</p>
+      <div class="buttons"><button class="go" data-go="advice">Open the advice</button></div></div></li>
+
+    <li data-view="compare"><h2><button><span>5</span>Preview the cleanup</button></h2><div class="body">
+      <p>Before anything is deleted, compare the tree now with the tree after the cleanup. Drag the line between them.</p>
+      <p>Tick or untick branches in the list, and the preview follows.</p>
+      <div class="buttons"><button class="go" data-go="compare">Compare before and after</button></div></div></li>
+
+    <li data-view="compare"><h2><button><span>6</span>Clean up</button></h2><div class="body">
+      <p><b>Manual Cleanup</b> shows a dry run first. You see each command, and unmerged work needs your approval branch by branch.</p>
+      <p>Tick <b>Remote copies</b> in the dry run to see the branches leave the tree. Otherwise they still exist on the remote.</p>
+      <p>Then a fresh scan checks that the right branches are gone and nothing else was lost. Every deletion comes with a command that brings the branch back.</p>
+      <div class="buttons"><button class="go" data-go="clean">Start a cleanup</button><button class="plain" data-reset>Start over</button></div></div></li>
+
+    <li data-view="history"><h2><button><span>7</span>Maintain your tree</button></h2><div class="body">
+      <p>Scan now and then. A healthy repository gets the answer “No cleanup required”, and nothing is touched.</p>
+      <div class="command"><code>python3 gitgardener.py scan -C /path/to/repo</code></div>
+      <p>Protect branches that must stay, and look back at earlier cleanups:</p>
+      <div class="command"><code>git config --add gardener.protect 'release/*'</code></div>
+      <div class="command"><code>python3 gitgardener.py history -C /path/to/repo</code></div>
+      <p>The History tab fills up after a cleanup in step 6.</p>
+      <div class="buttons"><button class="go" data-go="history">Open the history</button></div></div></li>
+  </ol>
+</main>
+<iframe id="garden" src="garden.html" title="Git Gardener dashboard with a demo repository"></iframe>
+
+<script>
+"use strict";
+const garden = document.getElementById("garden"), steps = [...document.querySelectorAll("li")], small = matchMedia("(max-width: 760px)");
+const show = (view, group) => garden.contentWindow.postMessage({ view, group }, "*");
+
+function open(step, quiet) {
+  for (const s of steps) {
+    const on = s === step;
+    s.querySelector(".body").hidden = !on;
+    s.querySelector("h2 button").setAttribute("aria-expanded", on);
+  }
+  for (const b of document.querySelectorAll(".key button")) b.setAttribute("aria-pressed", "false");
+  if (!quiet) { show(step.dataset.view); step.scrollIntoView({ block: "nearest" }); }
+}
+
+steps.forEach((step, i) => {
+  step.querySelector(".body").id = `step-${i + 1}`;
+  const title = step.querySelector("h2 button");
+  title.setAttribute("aria-controls", `step-${i + 1}`);
+  title.onclick = () => open(step);
+});
+for (const button of document.querySelectorAll("[data-go]")) button.onclick = () => {
+  for (const b of document.querySelectorAll(".key button")) b.setAttribute("aria-pressed", b === button);
+  show(button.dataset.go, button.dataset.group);
+  if (small.matches) garden.scrollIntoView({ behavior: "smooth" });
+};
+document.querySelector("[data-next]").onclick = () => open(steps[1]);
+document.querySelector("[data-reset]").onclick = () => { garden.src = "garden.html"; if (small.matches) garden.scrollIntoView({ behavior: "smooth" }); };
+for (const box of document.querySelectorAll(".command")) {
+  const copy = Object.assign(document.createElement("button"), { textContent: "Copy" });
+  copy.onclick = async () => {
+    try { await navigator.clipboard.writeText(box.querySelector("code").textContent); copy.textContent = "Copied"; } catch { copy.textContent = "Select it"; }
+    setTimeout(() => { copy.textContent = "Copy"; }, 1500);
+  };
+  box.append(copy);
+}
+open(steps[0], true);
+</script>
+</body>
+</html>
