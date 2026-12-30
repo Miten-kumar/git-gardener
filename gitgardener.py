@@ -358,7 +358,7 @@ DIFF = ["--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", "--full-
         "--diff-algorithm=myers", "-U3", "--inter-hunk-context=0", "--src-prefix=a/", "--dst-prefix=b/"]
 
 
-def patches(git: Git, *args: str):
+def patches(git: Git, *args: str, stdin: str | None = None):
     """Yield (commit, fingerprint) for every patch that a `git log -p` or `git diff` prints.
 
     Git's own patch-id and `git cherry` ignore whitespace, so code that differs only in its indentation
@@ -366,9 +366,12 @@ def patches(git: Git, *args: str):
     line numbers, because those move when a commit is rebased.
     """
     proc = subprocess.Popen(["git", "-C", git.path, *args], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                            env=git.env)
+                            stdin=subprocess.DEVNULL if stdin is None else subprocess.PIPE, env=git.env)
     commit, digest, found, in_hunk, index = "", hashlib.sha1(), False, False, b""
     with proc:
+        if stdin is not None:                             # Git reads the whole list before it prints anything
+            with contextlib.suppress(BrokenPipeError), proc.stdin:
+                proc.stdin.write(stdin.encode())
         for raw in proc.stdout:
             line = raw.rstrip(b"\n")
             if line[:1] == b"\x01":                       # the header written by LOG_FORMAT
@@ -399,7 +402,34 @@ def patches(git: Git, *args: str):
 LOG_FORMAT = "--format=%x01%H %P"            # a commit and its parents
 
 
-NO_FACTS = {"how": "", "into": None, "equivalent": 0, "conflicts": [], "orphan": False, "empty": False, "mark": "",
+def touched(git: Git, *args: str) -> list[tuple[str, str]]:
+    """List (commit, files) for a `git log` or `git diff`: a digest of which files each change adds, edits or
+    deletes, and "" when it touches none.
+
+    Equal patches always touch the same files. Reading only the file names is many times faster than reading
+    the patches, so this finds the few changes that are worth a fingerprint."""
+    found, commit, names = [], "", []
+
+    def close() -> None:
+        if commit or names:
+            found.append((commit, hashlib.sha1("\n".join(names).encode()).hexdigest() if names else ""))
+
+    for line in git.out(args[0], "--name-status", "--no-renames", "--no-color", *args[1:]).split("\n"):
+        if line[:1] == "\x01":
+            close()
+            commit, names = line[1:], []
+        elif line:
+            names.append(line)
+    close()
+    return found
+
+
+def change_mark(git: Git, fork: str, sha: str) -> str:
+    """The fingerprint of everything that changed between two commits, taken together."""
+    return next((mark for _, mark in patches(git, "diff", *DIFF, fork, sha)), "")
+
+
+NO_FACTS = {"how": "", "into": None, "equivalent": 0, "conflicts": [], "orphan": False, "empty": False, "files": "",
             "merges": False, "fork": ""}
 
 
@@ -417,7 +447,9 @@ class Comparer:
         self.known: dict[str, dict] = {}
         self.forks: dict[tuple[str, str], str] = {}
         self.trees = {b.sha: self.git.out("rev-parse", b.sha + "^{tree}") for b in self.bases}
-        self.indexes: dict[str, dict[str, list[str]]] = {}
+        self.indexes: dict[str, dict[str, list[str]]] = {}               # per base: files touched -> commits
+        self.marks: dict[str, str] = {}
+        self.marking = threading.Lock()
         self.distances = self._distances()
 
     def _distances(self) -> dict[str, list[tuple[int, int]]]:
@@ -447,7 +479,7 @@ class Comparer:
         return self.forks[key]
 
     def prepare(self, shas: set[str]) -> None:
-        """Fingerprint the base commits that are new since the oldest branch forked off."""
+        """Index the base commits that are new since the oldest branch forked off, by the files they touch."""
         waiting = [s for s in shas if all(ahead for ahead, _ in self.distance(s))]
         with ThreadPoolExecutor(WORKERS) as pool:
             for base in {b.sha: b for b in self.bases}.values():
@@ -463,21 +495,31 @@ class Comparer:
                         f"{base.label} has {total:,} commits since the oldest branch, so only the newest "
                         f"{MAX_BASE_COMMITS:,} were checked for squash and rebase merges.")
                 try:
-                    for commit, mark in patches(self.git, "log", "-p", "--no-merges", f"--max-count={MAX_BASE_COMMITS}",
-                                                LOG_FORMAT, *DIFF, *span):
-                        if mark:
-                            index.setdefault(mark, []).append(commit.split()[0])
+                    for commit, files in touched(self.git, "log", "--no-merges", f"--max-count={MAX_BASE_COMMITS}",
+                                                 LOG_FORMAT, *span):
+                        if files:
+                            index.setdefault(files, []).append(commit.split()[0])
                 except GardenerError as error:
-                    self.warnings.append(f"The history of {base.label} could not be read to the end, so some squash "
+                    self.warnings.append(f"The history of {base.label} could not be read, so some squash "
                                          f"and rebase merges may be missed: {error}")
 
-    def applied(self, base: Branch, fork: str, mark: str) -> str:
+    def fingerprint(self, commits: list[str]) -> None:
+        """Read the patches of these commits, unless that was done before."""
+        missing = [c for c in commits if c not in self.marks]
+        if missing:
+            self.marks.update((commit.split()[0], mark) for commit, mark in patches(
+                self.git, "log", "-p", "--no-walk=unsorted", "--stdin", LOG_FORMAT, *DIFF, stdin="\n".join(missing) + "\n"))
+
+    def applied(self, base: Branch, fork: str, files: str, mark: str) -> str:
         """The base commit that made the same change after the fork, or ''.
 
         A match from before the fork does not count: the branch started from a base that had that change
         already, so making it again is new work."""
-        for commit in self.indexes.get(base.sha, {}).get(mark, []):
-            if self.git.run("merge-base", "--is-ancestor", commit, fork, check=False).returncode:
+        alike = self.indexes.get(base.sha, {}).get(files, [])
+        with self.marking:                                # many branches ask about the same few commits
+            self.fingerprint(alike)
+        for commit in alike:
+            if self.marks[commit] == mark and self.git.run("merge-base", "--is-ancestor", commit, fork, check=False).returncode:
                 return commit
         return ""
 
@@ -517,23 +559,26 @@ class Comparer:
             if not fork:
                 facts["orphan"] = facts["orphan"] or other is base
                 continue
-            combined = next((mark for _, mark in patches(self.git, "diff", *DIFF, fork, sha)), "")
+            files = next((files for _, files in touched(self.git, "diff", fork, sha)), "")
             if other.sha == base.sha:
-                facts.update(fork=fork, mark=combined, empty=not combined)
-            if not combined or not missing:               # no net change, or nothing new to match it with
+                facts.update(fork=fork, files=files, empty=not files)
+            if not files or not missing:               # no net change, or nothing new to match it with
                 continue
-            commits, equal = [], []
+            index = self.indexes.get(other.sha, {})
             if extra <= MAX_BRANCH_COMMITS:
-                found = list(patches(self.git, "log", "-p", LOG_FORMAT, *DIFF, f"{other.sha}..{sha}"))
+                found = touched(self.git, "log", LOG_FORMAT, f"{other.sha}..{sha}")
                 # A merge commit can hold work of its own, so then only the combined change is proof.
                 merges = any(len(commit.split()) > 2 for commit, _ in found)
-                commits = [mark for commit, mark in found if mark and len(commit.split()) <= 2]
-                equal = [same for same in (self.applied(other, fork, mark) for mark in commits) if same]
+                commits = [(commit.split()[0], names) for commit, names in found if names and len(commit.split()) <= 2]
+                alike = [(commit, names) for commit, names in commits if names in index]
+                self.fingerprint([commit for commit, _ in alike])
+                equal = [same for same in (self.applied(other, fork, names, self.marks[commit])
+                                           for commit, names in alike) if same]
                 if other.sha == base.sha:
                     facts.update(equivalent=len(equal), merges=merges)
                 if commits and len(equal) == len(commits) and not merges:
                     return {**facts, "how": self.name_match(sha, equal), "into": other}
-            if self.applied(other, fork, combined):
+            if files in index and self.applied(other, fork, files, change_mark(self.git, fork, sha)):
                 return {**facts, "how": "squash-merged", "into": other}
         if facts["behind"] and not facts["orphan"]:
             merged_tree, facts["conflicts"] = self.try_merge(base.sha, sha)
@@ -642,7 +687,6 @@ def scan(git: Git, *, bases=(), protect=(), stale_days=None, dead_days=None, fet
     base_names = find_bases(git, branches, remotes, list(bases) or git.config_all("gardener.base"))
     patterns = DEFAULT_PROTECTED + git.config_all("gardener.protect") + list(protect)
     progress("branches", bases=base_names, branches=branches)
-    prs = load_prs(git, warnings) if use_prs and remotes else None
     pr_remote = "origin" if "origin" in remotes else (remotes[0] if remotes else None)
 
     used = branches_in_use(git)
@@ -675,7 +719,7 @@ def scan(git: Git, *, bases=(), protect=(), stale_days=None, dead_days=None, fet
             return ""
         return "" if re.fullmatch(r"[0-9a-f]{7,64}|.*[~^@{}].*", short) else short
 
-    def inspect(b: Branch, comparer: Comparer) -> None:
+    def inspect(b: Branch, comparer: Comparer, prs: dict[str, list[dict]] | None) -> None:
         """Collect the facts about one branch; `judge` draws the conclusions."""
         log = [] if b.remote else read_reflog(git, b.name)
         # `git switch -c x origin/main` tracks main, which is not a copy of x.
@@ -724,13 +768,15 @@ def scan(git: Git, *, bases=(), protect=(), stale_days=None, dead_days=None, fet
         b.is_new = (b.how == "merged" and not b.is_stale and not b.upstream_name
                     and len(log) == 1 and log[0][1].startswith("branch: Created"))
 
-    with tempfile.TemporaryDirectory(prefix="git-gardener-") as scratch, ThreadPoolExecutor(1) as aside:
+    with tempfile.TemporaryDirectory(prefix="git-gardener-") as scratch, ThreadPoolExecutor(2) as aside:
         around = aside.submit(checkup, git, remotes)
+        pr_warnings: list[str] = []                       # GitHub can take a while, so compare in the meantime
+        asked = aside.submit(load_prs, git, pr_warnings) if use_prs and remotes else None
         comparer = Comparer(git, base_branches, scratch, warnings)
         comparer.prepare({b.sha for b in branches})
 
         def inspect_and_tell(b: Branch) -> None:
-            inspect(b, comparer)
+            inspect(b, comparer, prs)
             judge(b, dead_days, bool(remotes))
             progress("inspect", branch=b)
 
@@ -738,6 +784,11 @@ def scan(git: Git, *, bases=(), protect=(), stale_days=None, dead_days=None, fet
         first = list({b.sha: b for b in branches}.values())
         chosen = {b.ref for b in first}
         with ThreadPoolExecutor(WORKERS) as pool:
+            for n, _ in enumerate(pool.map(comparer.compare, [b.sha for b in first]), 1):
+                progress("compare", compared=(n, len(first)))
+            progress("prs")
+            prs = asked.result() if asked else None
+            warnings += pr_warnings
             list(pool.map(inspect_and_tell, first))
             list(pool.map(inspect_and_tell, [b for b in branches if b.ref not in chosen]))
 
@@ -746,7 +797,7 @@ def scan(git: Git, *, bases=(), protect=(), stale_days=None, dead_days=None, fet
         copy_there = by_ref.get(f"refs/remotes/{b.upstream_remote}/{b.upstream_name}")
         if b.upstream_ahead and not b.upstream_behind and copy_there and copy_there.name == b.name:
             copy_there.superseded = True
-    mark_duplicates(branches)
+    mark_duplicates(git, branches)
     for b in branches:
         if b.duplicates:
             judge(b, dead_days, bool(remotes))
@@ -756,12 +807,26 @@ def scan(git: Git, *, bases=(), protect=(), stale_days=None, dead_days=None, fet
                   heads, around.result())
 
 
-def mark_duplicates(branches: list[Branch]) -> None:
+def mark_duplicates(git: Git, branches: list[Branch]) -> None:
     """Pair up branches with different names that hold the same commits or the same overall change."""
-    groups: dict[str, list[Branch]] = {}
+    def mark_or_sha(sha: str) -> str:
+        with contextlib.suppress(GardenerError):          # a change that cannot be read is no duplicate
+            return change_mark(git, forks[sha], sha) or sha
+        return sha
+
+    alike: dict[str, list[Branch]] = {}
     for b in branches:
         if not (b.landed or b.protected or b.facts["empty"]):
-            groups.setdefault(b.facts["mark"] or b.sha, []).append(b)
+            alike.setdefault(b.facts["files"] or b.sha, []).append(b)
+    groups: dict[str, list[Branch]] = {}
+    for files, group in alike.items():
+        forks = {b.sha: b.facts["fork"] for b in group}
+        marks = {}
+        if len(forks) > 1:                                # the same files, so now compare the changes themselves
+            with ThreadPoolExecutor(WORKERS) as pool:
+                marks = dict(zip(forks, pool.map(mark_or_sha, forks)))
+        for b in group:
+            groups.setdefault(marks.get(b.sha, files), []).append(b)
     for group in groups.values():
         for b in group:
             b.duplicates = sorted({other.name for other in group} - {b.name})
@@ -2644,6 +2709,7 @@ class Dashboard:
         self.bases: list[str] = []
         self.branches: list[Branch] = []
         self.checked: set[str] = set()
+        self.compared = (0, 0)                            # commits compared so far, and all of them
         self.garden: Garden | None = None
         self.unchecked: tuple | None = None   # a change that the next scan has to verify
         self.check: dict | None = None        # the result of the last verification
@@ -2686,7 +2752,7 @@ class Dashboard:
         """Start scanning; the caller already holds `busy`, and the scan releases it."""
         with self.lock:
             self.phase, self.stage, self.error = "scanning", "fetch", ""
-            self.checked, self.garden = set(), None
+            self.checked, self.compared, self.garden = set(), (0, 0), None
         threading.Thread(target=self._scan, daemon=True).start()
 
     def _scan(self) -> None:
@@ -2712,11 +2778,13 @@ class Dashboard:
         finally:
             self.busy.release()
 
-    def _progress(self, stage: str, bases=None, branches=None, branch=None) -> None:
+    def _progress(self, stage: str, bases=None, branches=None, branch=None, compared=None) -> None:
         with self.lock:
             self.stage = stage
             if branches is not None:
                 self.bases, self.branches = bases, branches
+            if compared is not None:
+                self.compared = compared
             if branch is not None:
                 self.checked.add(branch.ref)
 
@@ -2728,6 +2796,7 @@ class Dashboard:
             # Right after a rescan starts, the old list is still the best one to show.
             return {
                 "mode": self.mode, "modes": MODES, "phase": self.phase, "stage": self.stage, "error": self.error,
+                "compared": self.compared,
                 "repo": repo_name(self.git), "path": str(self.place()), "opened": self.opened, "bases": self.bases,
                 "stale_days": self.garden.stale_days if self.garden else None,
                 **(garden_facts(self.garden) if self.garden else {"warnings": []}), "check": self.check if done else None,

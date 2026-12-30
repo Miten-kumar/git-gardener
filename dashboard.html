@@ -292,7 +292,7 @@ function el(tag, props = {}, ...children) {
   return node;
 }
 
-const STEPS = { fetch: "Fetching the latest from remotes", branches: "Reading branches and pull requests", inspect: "Checking each branch" };
+const STEPS = { fetch: "Fetching the latest from remotes", branches: "Reading the history", prs: "Waiting for the pull requests", inspect: "Checking each branch" };
 
 function draw() {
   const { state, limbs } = app, ready = state.phase === "ready", s = sides();
@@ -317,8 +317,10 @@ function draw() {
   $("views").hidden = !ready || (s.mode === "preview" && !app.picked.size);
   if (state.phase === "error") $("step").textContent = `The scan stopped: ${state.error}`;
   else {
-    $("step").textContent = checked ? `Checked ${checked} of ${state.branches.length} branch copies` : STEPS[state.stage] || STEPS.fetch;
-    $("bar").firstChild.style.width = `${checked ? 25 + 75 * checked / state.branches.length : state.stage === "fetch" ? 8 : 25}%`;
+    const [compared, all] = state.compared || [0, 0];
+    $("step").textContent = checked ? `Checked ${checked} of ${state.branches.length} branch copies`
+      : state.stage === "compare" ? `Compared ${compared} of ${plural(all, "commit")} with the base` : STEPS[state.stage] || STEPS.fetch;
+    $("bar").firstChild.style.width = `${checked ? 80 + 20 * checked / state.branches.length : state.stage === "fetch" ? 8 : 15 + 65 * compared / (all || 1)}%`;
   }
   if ($("views").hidden && s.mode === "preview") app.view = "left";
   const remote = limbs.some(l => app.picked.has(l.name) && l.copies.some(onRemote)), left = count.dry + count.fallen;

@@ -298,7 +298,7 @@ A scan of 1,500 branches takes about 11 seconds on an 8-core computer.
 ## How it works
 
 1. **Scan**: reads every local and remote branch, and pull requests through `gh`.
-2. **Compare**: fingerprints the exact changes on each branch and looks for them in the base branch. The working data goes to a temporary folder, not into your repository.
+2. **Compare**: looks in the base branch for changes to the same files, then fingerprints those changes and compares them exactly. Large repositories stay quick, because most patches never have to be read. The working data goes to a temporary folder, not into your repository.
 3. **Advise**: fixed rules turn those facts into a status, a recommendation and a reason.
 4. **Change**: only what you confirm, after the state of every branch is saved.
 5. **Verify**: scans again and checks that nothing else was lost.
@@ -307,7 +307,7 @@ A scan of 1,500 branches takes about 11 seconds on an 8-core computer.
 |---|---|
 | `gitgardener.py` | Scanner, rules, cleanup, verification, command line and local server |
 | `dashboard.html` | The 3D tree and the dashboard |
-| `test_gitgardener.py` | 96 tests, run against real temporary Git repositories |
+| `test_gitgardener.py` | 98 tests, run against real temporary Git repositories |
 | `site/` | The demo website. `python3 site/build.py` records it again after a change to the tool |
 | `vercel.json` | Tells Vercel to publish `site/` as it is, with no build |
 | `docs/` | Screenshot and a view-only copy made with `--save` |

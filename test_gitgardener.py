@@ -344,6 +344,26 @@ class GardenTest(unittest.TestCase):
         self.assertEqual({found[n].recommendation for n in ("island", "child")}, {"review"})
         self.assertTrue(all("orphan" in found[n].states for n in ("island", "child")))
 
+    def test_changes_to_the_same_files_are_not_mistaken_for_each_other(self):
+        for name, text in (("one", "first idea\n"), ("two", "second idea\n"), ("three", "third idea\n")):
+            self.git("switch", "-qc", name, "main")
+            Path(self.repo, "shared.txt").write_text(text)
+            self.git("add", "shared.txt")
+            self.git("commit", "-qm", name)
+        self.git("switch", "-q", "main")
+        self.git("merge", "-q", "--squash", "three")
+        self.git("commit", "-qm", "three, squashed")
+        found = self.scan()
+        self.assertEqual((found["one"].duplicates, found["two"].duplicates), ([], []))
+        self.assertEqual((found["one"].landed, found["two"].landed), ("", ""))
+        self.assertEqual(found["three"].how, "squash-merged")
+
+    def test_patches_are_read_only_when_the_same_files_changed(self):
+        self.branch("mine", push=False)
+        self.commit("elsewhere")
+        with mock.patch.object(gg, "patches", side_effect=AssertionError("a patch was read")):
+            self.assertEqual(self.scan()["mine"].landed, "")
+
     def test_empty_and_duplicate(self):
         self.git("switch", "-qc", "undone")
         self.commit("something")
