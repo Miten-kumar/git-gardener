@@ -50,6 +50,7 @@ def answer(ask, request: dict) -> dict:
 def record(folder: Path) -> dict:
     dashboard = open_demo(folder)
     git, untouched = dashboard.git, dashboard.state()
+    del untouched["path"], untouched["opened"]            # the website cannot change to another repository
     found = {"untouched": untouched, "restore": {}, "only_here": {}, "compare": {}, "plan": {}, "conflicts": {}}
     for b in dashboard.garden.branches:
         request = {"ref": b.ref, "sha": b.sha}
@@ -63,7 +64,7 @@ def record(folder: Path) -> dict:
     found["plan"]["worktrees"] = answer(dashboard.plan, {"kind": "worktrees"})
     local = [b for b in dashboard.garden.branches if not b.protected and (not b.remote or b.gone)]
     dashboard.clean({"items": [{"ref": b.ref, "sha": b.sha} for b in local], "approved": [b.ref for b in local]})
-    found["remote_left"] = wait(dashboard)
+    found["remote_left"] = {key: value for key, value in wait(dashboard).items() if key not in ("path", "opened")}
     return found
 
 

@@ -27,20 +27,25 @@ python3 -m http.server 8000 --bind 127.0.0.1 -d site    # then open http://127.0
 
 ## Quick start
 
-Clone this repository, then run this inside its folder to get the `garden` command:
-
 ```bash
-mkdir -p ~/.local/bin && ln -s "$PWD/gitgardener.py" ~/.local/bin/garden
+git clone https://github.com/Miten-kumar/git-gardener.git
+cd git-gardener
+python3 gitgardener.py
 ```
 
-Now open any repository and try it:
+Your browser opens. Paste the path of a repository, or click through your folders and choose one. Git Gardener checks that it is a real Git repository with branches, then scans it and grows the tree. If something is wrong with the path, it says what. To look at another repository, choose **Change repository**.
+
+It starts in Suggestion Only mode, which never changes your repository. Stop it with Ctrl+C in the terminal. On Windows, use `python` instead of `python3`.
+
+### Optional: use it in the terminal
+
+Run this once inside the `git-gardener` folder. It makes the short command `garden` available everywhere:
 
 ```bash
-garden tree         # draw its branches in the terminal
-garden dashboard    # open the 3D tree in the browser
+mkdir -p ~/.local/bin && ln -sfn "$PWD/gitgardener.py" ~/.local/bin/garden
 ```
 
-Neither changes your branches. If `garden` is not found, open a new terminal. On Windows, or if you prefer pipx, use `pipx install .` instead.
+Then go to any repository and run `garden tree`. If `garden` is not found, open a new terminal. If you move the `git-gardener` folder, run the line again. On Windows, or if you prefer pipx, use `pipx install .` instead.
 
 If you already have another tool called `garden` (garden.io has one), use a different name for the link, such as `git-gardener`. Without any link, `python3 gitgardener.py tree -C /path/to/repo` does the same.
 
@@ -57,7 +62,8 @@ If you already have another tool called `garden` (garden.io has one), use a diff
 | `garden history` | Lists earlier changes, with their commands and undo commands |
 | `garden check` | Fails when the health is too low, for scripts and CI |
 | `garden report` | Saves an HTML, Markdown, JSON or CSV report |
-| `garden dashboard` | Opens the 3D tree |
+| `garden dashboard` | Opens the 3D tree of this repository |
+| `garden` | Opens the browser to choose a repository |
 
 They work on the repository you are in. Add `-C /path/to/repo` for another one, and `-h` for all options.
 
@@ -232,7 +238,7 @@ A scan of 1,500 branches takes about 11 seconds on an 8-core computer.
 |---|---|
 | `gitgardener.py` | Scanner, rules, cleanup, verification, command line and local server |
 | `dashboard.html` | The 3D tree and the dashboard |
-| `test_gitgardener.py` | 86 tests, run against real temporary Git repositories |
+| `test_gitgardener.py` | 93 tests, run against real temporary Git repositories |
 | `site/` | The demo website. `python3 site/build.py` records it again after a change to the tool |
 | `vercel.json` | Tells Vercel to publish `site/` as it is, with no build |
 | `docs/` | Screenshot and a view-only copy made with `--save` |

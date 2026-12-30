@@ -18,6 +18,7 @@ import re
 import secrets
 import shlex
 import shutil
+import stat
 import subprocess
 import sys
 import sysconfig
@@ -31,7 +32,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 DEFAULT_PROTECTED = ["main", "master", "develop"]
 DEFAULT_STALE_DAYS = 30
@@ -929,6 +930,99 @@ def ago(days: int) -> str:
 
 def repo_name(git: Git) -> str:
     return Path(git.out("rev-parse", "--show-toplevel", check=False) or git.common_dir).name
+
+
+# ---------------------------------------------------------- choosing a repository
+
+HERE = Path(__file__).resolve().parent
+MAX_FOLDERS = 1000
+
+
+def looks_like_repo(folder: Path) -> bool:
+    """A quick guess for lists of folders, from file names alone. `find_repo` asks Git."""
+    try:
+        return (folder / ".git").exists() or all((folder / name).exists() for name in ("HEAD", "objects", "refs"))
+    except OSError:
+        return False
+
+
+def read_path(text: str) -> Path:
+    """The existing folder that somebody typed or pasted, or an error that says what is wrong with it."""
+    text = text.strip()
+    if len(text) > 1 and text[0] == text[-1] and text[0] in "'\"":
+        text = text[1:-1].strip()
+    if not text:
+        raise GardenerError("Enter the path of a repository, or choose a folder below.")
+    if re.match(r"(https?|ssh|git)://|[\w.-]+@[\w.-]+:", text):
+        raise GardenerError("This is a web address. Clone the repository to this computer first, then choose its folder.")
+    if text.startswith("file://"):
+        text = unquote(urlsplit(text).path)
+    try:
+        path = Path(text).expanduser()
+        if not path.is_absolute():
+            raise GardenerError(f"Use the full path, such as {Path.home() / 'my-project'}")
+        path = Path(os.path.normpath(path))
+        if not stat.S_ISDIR(os.stat(path).st_mode):
+            raise GardenerError(f"This is a file, not a folder: {path}")
+        with os.scandir(path):
+            return path
+    except (FileNotFoundError, NotADirectoryError):
+        raise GardenerError(f"There is no such folder: {text}")
+    except PermissionError:
+        raise GardenerError(f"You have no permission to open this folder: {text}")
+    except (OSError, ValueError, RuntimeError):
+        raise GardenerError("This is not a valid path.")
+
+
+def list_folders(path: Path) -> dict:
+    """The folders inside a folder, repositories first. Hidden ones are left out."""
+    found = []
+    with os.scandir(path) as entries:
+        for entry in entries:
+            try:
+                if not entry.name.startswith(".") and entry.is_dir():
+                    found.append({"name": entry.name, "path": entry.path, "repo": looks_like_repo(Path(entry.path))})
+            except OSError:
+                continue
+    found.sort(key=lambda f: (not f["repo"], f["name"].lower()))
+    return {"path": str(path), "parent": str(path.parent) if path.parent != path else "", "repo": looks_like_repo(path),
+            "folders": found[:MAX_FOLDERS], "more": max(0, len(found) - MAX_FOLDERS)}
+
+
+def find_repo(text: str) -> tuple[Git | None, str, list[str]]:
+    """Check a chosen path. Returns the repository, or the reason why not and the repositories meant instead."""
+    path = read_path(text)
+    try:
+        git = Git(str(path))
+    except GardenerError:
+        asked = subprocess.run(["git", "-C", str(path), "rev-parse", "--git-dir"], capture_output=True, text=True,
+                               errors="replace", env={**os.environ, "LC_ALL": "C"})
+        if "dubious ownership" in asked.stderr:
+            raise GardenerError(f"Git does not open {path}, because it belongs to another user of this computer.")
+        inside = [f["path"] for f in list_folders(path)["folders"] if f["repo"]]
+        if inside:
+            return None, f"{path.name or path} is not a repository, but it contains {plural(len(inside), 'repository')}. Which one?", inside[:12]
+        if (path / ".git").exists():
+            raise GardenerError(f"The Git data in {path} is damaged or incomplete.")
+        raise GardenerError(f"This folder is not a Git repository: {path}")
+    top = git.out("rev-parse", "--show-toplevel", check=False)
+    if not top and git.out("rev-parse", "--is-bare-repository", check=False) != "true":
+        top = str(git.common_dir.parent)                  # inside a .git folder
+    if top and Path(top).resolve() != path.resolve():
+        return None, f"{path.name} is a folder inside the repository {Path(top).name}.", [top]
+    if not git.out("for-each-ref", "--count=1", "refs/heads", "refs/remotes"):
+        raise GardenerError("This repository has no commits yet, so it has no branches to check.")
+    return git, "", []
+
+
+def starting_point() -> tuple[str, Path]:
+    """What to suggest first: the repository around the current folder, unless that is Git Gardener itself."""
+    here = Path.cwd()
+    try:
+        top = Path(Git(str(here)).out("rev-parse", "--show-toplevel", check=False) or here).resolve()
+    except GardenerError:
+        return "", here
+    return ("", HERE.parent) if top == HERE else (str(top), top.parent)      # projects are often next to each other
 
 
 # ------------------------------------------------------------------------ health
@@ -2522,18 +2616,47 @@ class Dashboard:
     It starts in Suggestion Only mode. There, every request that would change something is refused here,
     not only hidden in the page, and scanning does not write to the repository."""
 
-    def __init__(self, git: Git, options: dict):
+    def __init__(self, git: Git | None, options: dict):
         self.git, self.options, self.mode = git, options, "suggest"
+        self.opened = 0                       # counts the repositories that were opened, so an old page is noticed
         self.token = secrets.token_urlsafe(24)
         self.lock = threading.Lock()          # guards the fields below
         self.busy = threading.Lock()          # held while scanning or deleting
-        self.phase, self.stage, self.error = "scanning", "fetch", ""
+        self.phase, self.stage, self.error = "scanning" if git else "choose", "fetch", ""
         self.bases: list[str] = []
         self.branches: list[Branch] = []
         self.checked: set[str] = set()
         self.garden: Garden | None = None
         self.unchecked: tuple | None = None   # a change that the next scan has to verify
         self.check: dict | None = None        # the result of the last verification
+
+    def folders(self, request: dict) -> dict:
+        """List a folder for the page's folder chooser. Without a path, start somewhere useful."""
+        if request.get("path"):
+            return list_folders(read_path(request["path"]))
+        suggested, folder = (str(self.place()), self.place().parent) if self.git else starting_point()
+        try:
+            return {**list_folders(folder), "suggested": suggested}
+        except OSError:
+            return {**list_folders(Path.home()), "suggested": suggested}
+
+    def place(self) -> Path:
+        return Path(self.git.out("rev-parse", "--show-toplevel", check=False) or self.git.common_dir)
+
+    def open(self, request: dict) -> dict:
+        """Check the chosen folder, and scan it if it is a repository."""
+        git, reason, instead = find_repo(request["path"])
+        if not git:
+            return {"opened": False, "reason": reason, "instead": instead}
+        if not self.busy.acquire(blocking=False):
+            raise GardenerError("A scan or cleanup is still running. Try again when it finishes.")
+        with self.lock:
+            if self.git:
+                self.options = {**self.options, "bases": ()}      # a base given for the previous repository
+            self.git, self.mode, self.unchecked, self.check = git, "suggest", None, None
+            self.bases, self.branches, self.opened = [], [], self.opened + 1
+        self._begin_scan()
+        return {"opened": True}
 
     def start_scan(self) -> bool:
         if not self.busy.acquire(blocking=False):
@@ -2581,11 +2704,13 @@ class Dashboard:
 
     def state(self) -> dict:
         with self.lock:
+            if not self.git:
+                return {"phase": "choose", "opened": self.opened}
             done = self.phase == "ready"
             # Right after a rescan starts, the old list is still the best one to show.
             return {
                 "mode": self.mode, "modes": MODES, "phase": self.phase, "stage": self.stage, "error": self.error,
-                "repo": repo_name(self.git), "bases": self.bases,
+                "repo": repo_name(self.git), "path": str(self.place()), "opened": self.opened, "bases": self.bases,
                 "stale_days": self.garden.stale_days if self.garden else None,
                 **(garden_facts(self.garden) if self.garden else {"warnings": []}), "check": self.check if done else None,
                 "branches": [b.as_dict() if done or b.ref in self.checked else
@@ -2737,7 +2862,7 @@ def garden_facts(garden: Garden) -> dict:
 
 
 def dashboard_page(boot: dict, nonce: str = "") -> str:
-    places = [Path(__file__).resolve().parent,      # also when it is started through a link
+    places = [HERE,                                 # also when it is started through a link
               Path(sysconfig.get_path("data"), "share", "git-gardener")]
     source = next((p / "dashboard.html" for p in places if (p / "dashboard.html").is_file()), None)
     if not source:
@@ -2749,7 +2874,9 @@ def dashboard_page(boot: dict, nonce: str = "") -> str:
 def make_server(dashboard: Dashboard, port: int = 0) -> ThreadingHTTPServer:
     routes = {"/api/clean": dashboard.clean, "/api/compare": dashboard.compare, "/api/plan": dashboard.plan,
               "/api/act": dashboard.act, "/api/settings": dashboard.configure, "/api/export": dashboard.export,
-              "/api/mode": dashboard.set_mode, "/api/conflicts": dashboard.conflicts}
+              "/api/mode": dashboard.set_mode, "/api/conflicts": dashboard.conflicts,
+              "/api/scan": lambda _: {"started": dashboard.start_scan()}}
+    choosing = {"/api/folders": dashboard.folders, "/api/open": dashboard.open}
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_):
@@ -2773,6 +2900,13 @@ def make_server(dashboard: Dashboard, port: int = 0) -> ThreadingHTTPServer:
             self.reply(403, json.dumps({"error": "Open the link that git-gardener printed in the terminal."}))
             return False
 
+        def must_be_open(self) -> None:
+            """A page that still shows another repository must not act on this one, even if both are copies of one project."""
+            if not dashboard.git:
+                raise GardenerError("Choose a repository first.")
+            if self.headers.get("X-Gardener-Opened", str(dashboard.opened)) != str(dashboard.opened):
+                raise GardenerError("Another repository was opened in the meantime. Reload this page.")
+
         def do_GET(self):
             url = urlsplit(self.path)
             if url.path == "/" and self.allowed(parse_qs(url.query).get("token", [""])[0]):
@@ -2785,6 +2919,7 @@ def make_server(dashboard: Dashboard, port: int = 0) -> ThreadingHTTPServer:
             elif url.path == "/api/history" and self.allowed(self.headers.get("X-Gardener-Token", "")):
                 name = parse_qs(url.query).get("id", [""])[0]
                 try:
+                    self.must_be_open()
                     self.reply(200, json.dumps(read_session(dashboard.git, name) if name else read_history(dashboard.git)))
                 except GardenerError as error:
                     self.reply(409, json.dumps({"error": str(error)}))
@@ -2799,9 +2934,10 @@ def make_server(dashboard: Dashboard, port: int = 0) -> ThreadingHTTPServer:
                 if not 0 <= size <= 5_000_000:
                     raise ValueError
                 body = json.loads(self.rfile.read(size) or b"{}")
-                if self.path == "/api/scan":
-                    self.reply(200, json.dumps({"started": dashboard.start_scan()}))
+                if self.path in choosing:
+                    self.reply(200, json.dumps(choosing[self.path](body)))
                 elif self.path in routes:
+                    self.must_be_open()
                     self.reply(200, json.dumps(routes[self.path](body)))
                 else:
                     self.reply(404, json.dumps({"error": "Not found"}))
@@ -2818,13 +2954,14 @@ def make_server(dashboard: Dashboard, port: int = 0) -> ThreadingHTTPServer:
     return server
 
 
-def serve_dashboard(git: Git, options: dict, port: int, open_browser: bool) -> int:
+def serve_dashboard(git: Git | None, options: dict, port: int, open_browser: bool) -> int:
     dashboard = Dashboard(git, options)
     server = make_server(dashboard, port)
     dashboard_page({})                        # fail now, not in the browser, if the page is missing
-    dashboard.start_scan()
+    if git:
+        dashboard.start_scan()
     url = f"http://127.0.0.1:{server.server_port}/?token={dashboard.token}"
-    print(f"🌳 Dashboard: {url}\n   Press Ctrl+C to stop.", flush=True)
+    print(f"🌳 {'Dashboard' if git else 'Choose a repository in your browser'}: {url}\n   Press Ctrl+C to stop.", flush=True)
     if open_browser:
         webbrowser.open(url)
     try:
@@ -2887,7 +3024,8 @@ def build_parser() -> argparse.ArgumentParser:
     common.add_argument("--no-pr", action="store_true", help="do not look up GitHub pull requests")
 
     parser = argparse.ArgumentParser(description=__doc__)
-    commands = parser.add_subparsers(dest="command", required=True)
+    commands = parser.add_subparsers(dest="command", metavar="COMMAND",
+                                     help="without a command, choose a repository in the browser")
     p = commands.add_parser("scan", parents=[common], help="show the state of every branch")
     p.add_argument("--json", action="store_true", help="print JSON")
     commands.add_parser("tree", parents=[common], help="draw the branches as a tree in the terminal")
@@ -2932,6 +3070,10 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
     try:
+        if not args.command:
+            if not shutil.which("git"):
+                raise GardenerError("Git is not installed, or not on PATH.")
+            return serve_dashboard(None, {}, 0, True)
         if args.command == "history":
             print_history(Git(args.repo), args.id)
             return 0
@@ -2945,7 +3087,13 @@ def main(argv=None) -> int:
             raise GardenerError("--save needs a file name that ends in .html")
         if not 0 <= getattr(args, "min_health", 0) <= 100:
             raise GardenerError("--min-health must be between 0 and 100.")
-        git = Git(args.repo)
+        choose = args.command == "dashboard" and not args.save and args.repo == "."
+        try:
+            git = Git(args.repo)
+        except GardenerError:
+            if not choose or not shutil.which("git"):
+                raise
+            git = None                                    # not in a repository, so let the page ask for one
         options = dict(bases=args.base, protect=args.protect, stale_days=args.stale_days, dead_days=args.dead_days,
                        fetch=not args.no_fetch, use_prs=not args.no_pr)
         if args.command == "dashboard" and not args.save:

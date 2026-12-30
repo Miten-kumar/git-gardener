@@ -128,6 +128,19 @@ dialog th, dialog td { text-align: right; padding: 6px 0; border-bottom: 1px sol
 dialog thead th { color: var(--soft); font-size: 13px; } dialog details { margin: 8px 0; } dialog summary { cursor: pointer; padding: 6px 0; }
 dialog footer { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
 
+#start { position: fixed; inset: 0; z-index: 9; overflow-y: auto; display: grid; padding: 24px 16px; background: linear-gradient(var(--sky-top), var(--sky-low) 78%); }
+#start[hidden] { display: none; }
+#start section { margin: auto; width: min(620px, 100%); padding: 28px; border-radius: 16px; background: var(--surface); border: 1px solid var(--line); }
+#start h2 { margin: 0 0 4px; font-size: 26px; font-weight: 600; } #start p { margin: 0 0 14px; color: var(--soft); }
+#start form { display: flex; gap: 8px; } #start input { flex: 1; min-width: 0; padding: 10px 12px; } #start label { display: block; margin-bottom: 4px; font-weight: 500; }
+#start #answer { margin: 10px 0 0; color: var(--warn); overflow-wrap: anywhere; } #answer:empty { display: none; }
+#instead { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+#where { display: flex; align-items: center; gap: 8px; margin: 20px 0 6px; } #where code { flex: 1; min-width: 0; font-size: 13px; overflow-wrap: anywhere; } #where .plain { padding: 6px 12px; }
+#folders { height: min(320px, 42vh); overflow-y: auto; margin: 0; padding: 4px; list-style: none; border: 1px solid var(--line); border-radius: 10px; }
+#folders button { display: flex; gap: 10px; width: 100%; padding: 9px 10px; border: 0; border-radius: 7px; background: none; text-align: left; } #folders button:hover { background: var(--raised); }
+#folders button span { flex: 1; min-width: 0; overflow-wrap: anywhere; } #folders button em { font-style: normal; font-size: 12.5px; color: var(--accent); white-space: nowrap; } #folders p { margin: 10px; }
+#start footer { margin-top: 16px; display: flex; justify-content: flex-end; }
+#path { font-size: 12.5px; overflow-wrap: anywhere; } #path button { pointer-events: auto; border: 0; background: none; padding: 4px 0; color: inherit; text-decoration: underline; text-underline-offset: 3px; }
 @media (max-width: 820px) {
   html, body { height: auto; } body { display: block; }
   #scene { height: 68vh; height: 68svh; } #heading { left: 16px; top: 14px; right: 16px; } h1 { font-size: 23px; } #summary { font-size: 14px; max-width: 19ch; }
@@ -143,6 +156,7 @@ dialog footer { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 
   <canvas aria-label="3D tree of the repository. Every limb is a branch; the list beside it has the same information." role="img"></canvas>
   <div id="labels" aria-hidden="true"></div>
   <header id="heading"><h1 id="repo">Git Gardener</h1>
+    <div id="path" hidden><span></span> <button>Change repository</button></div>
     <div id="health" hidden><span id="score"></span><span>Tree health, out of 100</span><div id="meter"><i></i></div><span id="gain"></span></div>
     <p id="summary" aria-live="polite"></p></header>
   <div id="split" role="slider" tabindex="0" aria-label="Compare before and after" aria-valuemin="5" aria-valuemax="95" aria-valuenow="50" hidden><span id="split-left"></span><span id="split-right"></span></div>
@@ -168,6 +182,15 @@ dialog footer { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 
   </div>
   <div id="actions"><button id="prune" class="primary" disabled>Choose branches to prune</button><button id="again" class="plain">Scan again</button></div>
 </aside>
+<div id="start" hidden><section aria-labelledby="ask">
+  <h2 id="ask">🌱 Choose a repository</h2>
+  <p>Git Gardener checks that it is a Git repository, then scans it. Scanning changes nothing.</p>
+  <form><input id="typed" type="text" aria-label="Path of the repository" placeholder="Paste a path, or choose a folder below" autocomplete="off" spellcheck="false"><button class="primary">Open</button></form>
+  <p id="answer" role="alert"></p><div id="instead"></div>
+  <div id="where"><button class="plain" type="button" aria-label="Go to the folder above">↑ Up</button><code></code></div>
+  <ul id="folders" aria-label="Folders"></ul>
+  <footer hidden><button class="plain" type="button">Cancel</button></footer>
+</section></div>
 <dialog id="dialog"></dialog>
 
 <script nonce="__NONCE__">
@@ -266,6 +289,7 @@ function draw() {
   if (!ready && app.view === "compare") app.view = s.mode === "history" ? "right" : "left";
   document.title = `${state.repo}: Git Gardener`;
   $("repo").textContent = state.repo;
+  $("path").hidden = !state.path; $("path").firstChild.textContent = state.path || "";
 
   const shown = app.view === "left" ? s.left : s.right, count = tally(shown), score = health(shown), gain = health(s.right) - health(s.left);
   $("health").hidden = !ready;
@@ -737,7 +761,8 @@ function finished({ results, report }, removed, check) {
 async function call(path, body) {
   let response;
   try {
-    response = await fetch(path, { method: body ? "POST" : "GET", headers: { "X-Gardener-Token": BOOT.token, "Content-Type": "application/json" },
+    response = await fetch(path, { method: body ? "POST" : "GET", headers: { "X-Gardener-Token": BOOT.token, "Content-Type": "application/json",
+      ...(app.state?.opened === undefined ? {} : { "X-Gardener-Opened": String(app.state.opened) }) },
       body: body && JSON.stringify(body) });
   } catch { throw new Error("The dashboard server is not running. Start it again in the terminal."); }
   const data = await response.json();
@@ -751,6 +776,8 @@ async function follow() {
   try {
     for (;;) {
       const state = await call("/api/state");
+      if (state.phase === "choose") return chooseRepo();
+      if (app.state && app.state.opened !== state.opened) return location.reload();     // another page opened another repository
       take(state);
       if (state.phase !== "scanning") break;
       await new Promise(done => setTimeout(done, 200));
@@ -760,6 +787,49 @@ async function follow() {
     $("step").textContent = error.message;
   }
 }
+
+/* ----------------------------------------------------- choosing a repository */
+
+async function chooseRepo() {
+  $("start").hidden = false;
+  $("start").querySelector("footer").hidden = !app.state;
+  for (const part of [$("scene"), $("panel")]) part.inert = true;
+  answer(); await browse(""); $("typed").focus(); $("typed").select();
+}
+function leaveChooser() {
+  $("start").hidden = true;
+  for (const part of [$("scene"), $("panel")]) part.inert = false;
+}
+function answer(text = "", instead = []) {
+  $("answer").textContent = text;
+  $("instead").replaceChildren(...instead.map(path => { const b = button(`Open ${path.split(/[\\/]/).pop()}`, () => openRepo(path)); b.title = path; return b; }));
+}
+
+/* The browser may not read folders itself, so the local server lists them. */
+async function browse(path) {
+  try {
+    const here = await call("/api/folders", { path }), [up, shown] = $("where").children;
+    if (here.suggested !== undefined) $("typed").value = here.suggested; else if (path) { $("typed").value = here.path; answer(); }
+    shown.textContent = here.path;
+    up.disabled = !here.parent; up.onclick = () => browse(here.parent);
+    $("folders").replaceChildren(...here.folders.map(f => el("li", {}, el("button", { type: "button", onclick: () => f.repo ? openRepo(f.path) : browse(f.path) },
+      f.repo ? "🌳" : "📁", el("span", {}, f.name), el("em", {}, f.repo ? "Open repository" : "")))),
+      here.folders.length ? "" : el("li", {}, el("p", {}, "There are no folders in here.")), here.more ? el("li", {}, el("p", {}, `${here.more} more folders are not shown. Type the path instead.`)) : "");
+    $("folders").scrollTop = 0;
+  } catch (error) { answer(error.message); }
+}
+
+async function openRepo(path) {
+  $("typed").value = path; answer();
+  try {
+    const { opened, reason, instead } = await call("/api/open", { path });
+    if (opened) location.reload(); else answer(reason, instead);
+  } catch (error) { answer(error.message); }
+}
+$("start").querySelector("form").onsubmit = e => { e.preventDefault(); openRepo($("typed").value); };
+$("start").querySelector("footer button").onclick = leaveChooser;
+$("start").onkeydown = e => { if (e.key === "Escape" && app.state) leaveChooser(); };
+$("path").querySelector("button").onclick = chooseRepo;
 
 $("again").onclick = async () => {
   app.past = null; app.known.clear(); app.view = "left";

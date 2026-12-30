@@ -75,14 +75,13 @@ iframe { width: 100%; height: 100%; border: 0; display: block; }
       <p>You need Python 3.10+ and Git 2.38+. There are no other packages.</p>
       <div class="command"><code>git clone https://github.com/Miten-kumar/git-gardener.git</code></div>
       <div class="command"><code>cd git-gardener</code></div>
-      <div class="command"><code>mkdir -p ~/.local/bin &amp;&amp; ln -s "$PWD/gitgardener.py" ~/.local/bin/garden</code></div>
-      <p>Now <code>garden</code> works in every repository. If it is not found, open a new terminal.</p>
+      <div class="command"><code>python3 gitgardener.py</code></div>
+      <p>That is all. Your browser opens and asks for a repository.</p>
       <p>Optional: sign in to the GitHub CLI (<code>gh</code>), and it reads your pull requests too.</p>
-      <div class="buttons"><button class="go" data-next>Next: scan a repository</button></div></div></li>
+      <div class="buttons"><button class="go" data-next>Next: choose a repository</button></div></div></li>
 
-    <li data-view="scan"><h2><button><span>2</span>Scan a repository</button></h2><div class="body">
-      <p>Go to your repository. One command opens the dashboard and starts the scan.</p>
-      <div class="command"><code>garden dashboard</code></div>
+    <li data-view="scan"><h2><button><span>2</span>Choose a repository</button></h2><div class="body">
+      <p>Paste the path of a repository, or click through your folders to it. Git Gardener checks that it is a real Git repository, then scans it. If the path is wrong, it says why.</p>
       <p>The tree grows while branches are checked. The trunk is your main branch, each labelled limb is one real branch, and older branches sit lower.</p>
       <p>It starts in <b>Suggestion Only</b>, a mode that never changes the repository.</p>
       <div class="buttons"><button class="go" data-go="scan">Watch it grow again</button></div></div></li>
@@ -100,8 +99,6 @@ iframe { width: 100%; height: 100%; border: 0; display: block; }
 
     <li data-view="advice"><h2><button><span>4</span>Get advice</button></h2><div class="body">
       <p>Every branch gets <b>Keep</b>, <b>Review</b> or <b>Safe to delete</b>, with the reason. Safe needs proof that the work reached a base branch, also after a squash or rebase merge.</p>
-      <p>For one branch, ask in the terminal:</p>
-      <div class="command"><code>garden why feature/login</code></div>
       <p>The Advice tab lists what is wrong, why it matters, the risk, and the Git commands.</p>
       <div class="buttons"><button class="go" data-go="advice">Open the advice</button></div></div></li>
 
@@ -113,12 +110,13 @@ iframe { width: 100%; height: 100%; border: 0; display: block; }
     <li data-view="compare"><h2><button><span>6</span>Clean up</button></h2><div class="body">
       <p><b>Manual Cleanup</b> shows a dry run first. You see each command, and unmerged work needs your approval branch by branch.</p>
       <p>Tick <b>Remote copies</b> in the dry run to see the branches leave the tree. Otherwise they still exist on the remote.</p>
-      <p>Then a fresh scan checks that the right branches are gone and nothing else was lost. If you change your mind, this brings the branches back:</p>
-      <div class="command"><code>garden undo</code></div>
+      <p>Then a fresh scan checks that the right branches are gone and nothing else was lost. If you change your mind, <code>garden undo</code> brings the branches back.</p>
       <div class="buttons"><button class="go" data-go="clean">Start a cleanup</button><button class="plain" data-reset>Start over</button></div></div></li>
 
     <li data-view="start"><h2><button><span>7</span>Use the terminal</button></h2><div class="body">
-      <p>Everything also works without the browser. This is the demo repository:</p>
+      <p>Optional: everything also works without the browser. Run this once inside the <code>git-gardener</code> folder:</p>
+      <div class="command"><code>mkdir -p ~/.local/bin &amp;&amp; ln -sfn "$PWD/gitgardener.py" ~/.local/bin/garden</code></div>
+      <p>Now <code>garden</code> works in every repository. If it is not found, open a new terminal. This is the demo repository:</p>
       <pre tabindex="0" aria-label="Output of garden tree">$ garden tree
 
 🌳 shop   health 40 of 100  ████████░░░░░░░░░░░░
@@ -147,6 +145,7 @@ iframe { width: 100%; height: 100%; border: 0; display: block; }
 
 6 branches can be removed safely.</pre>
       <dl>
+        <dt>garden why BRANCH</dt><dd>Explains the advice for one branch</dd>
         <dt>garden scan</dt><dd>Lists every branch with its condition</dd>
         <dt>garden clean</dt><dd>Choose, dry run, confirm, delete</dd>
         <dt>garden sync</dt><dd>Merges newer commits from the remote copies</dd>

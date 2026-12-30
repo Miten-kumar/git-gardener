@@ -1299,6 +1299,120 @@ class GardenTest(unittest.TestCase):
                                       ("GET", "/api/state", {**good, "Host": "evil.test"})):
             self.assertEqual(self.ask(port, method, path, **headers)[0], 403, path)
 
+    # choosing a repository
+
+    def chooser(self):
+        board = gg.Dashboard(None, {})
+        server = gg.make_server(board)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        self.addCleanup(self.wait_for, board)
+        port = server.server_port
+
+        def post(path, body, **headers):
+            status, text = self.ask(port, "POST", path, body, **{"X-Gardener-Token": board.token, **headers})
+            return status, json.loads(text)
+        return board, port, post
+
+    def test_choose_a_repository_and_change_it(self):
+        self.branch("feature")
+        board, port, post = self.chooser()
+        auth = {"X-Gardener-Token": board.token}
+        self.assertEqual(json.loads(self.ask(port, "GET", "/api/state", **auth)[1])["phase"], "choose")
+        for path in ("/api/scan", "/api/mode", "/api/clean", "/api/act"):          # nothing works before the choice
+            self.assertEqual(post(path, {"mode": "manual", "items": []}), (409, {"error": "Choose a repository first."}))
+        self.assertEqual(self.ask(port, "GET", "/api/history", **auth)[0], 409)
+        self.assertEqual(post("/api/open", {"path": f'  "{self.repo}/" '}), (200, {"opened": True}))
+        state = self.wait_for(board)
+        self.assertEqual((state["phase"], state["mode"], state["path"]), ("ready", "suggest", str(self.repo)))
+        self.assertIn("feature", [b["name"] for b in state["branches"]])
+
+        twin = self.tmp / "twin"                                                   # a second clone has the same commits
+        self.git("clone", "-q", str(self.origin), str(twin), cwd=self.tmp)
+        self.git("branch", "feature", "origin/feature", cwd=twin)
+        old = {"X-Gardener-Opened": str(state["opened"])}
+        self.assertTrue(post("/api/open", {"path": str(twin)})[1]["opened"])
+        self.assertEqual(self.wait_for(board)["path"], str(twin))
+        self.assertEqual(post("/api/mode", {"mode": "manual"})[0], 200)
+        self.wait_for(board)
+        feature = {"items": [{"ref": "refs/heads/feature", "sha": self.git("rev-parse", "feature")}], "approved": ["refs/heads/feature"]}
+        status, answer = post("/api/clean", feature, **old)                        # the page of the first one is still open
+        self.assertEqual((status, "Another repository" in answer["error"]), (409, True))
+        self.assertTrue(self.git("branch", "--list", "feature", cwd=twin))
+        self.assertTrue(post("/api/open", {"path": str(self.repo)})[1]["opened"])
+        self.assertEqual(self.wait_for(board)["mode"], "suggest")                  # never manual without asking again
+
+    def test_choosing_something_else_is_explained(self):
+        empty, plain, broken = (self.tmp / n for n in ("empty", "plain", "broken"))
+        for folder in (empty, plain, broken / ".git"):
+            folder.mkdir(parents=True)
+        subprocess.run(["git", "init", "-q", empty], check=True)
+        board, _, post = self.chooser()
+        for path, reason in (("", "Enter the path"), ("   ", "Enter the path"), (f"{self.tmp}/missing", "no such folder"),
+                             (f"{self.repo}/base", "a file, not a folder"), (str(plain), "not a Git repository"),
+                             (str(empty), "no commits yet"), (str(broken), "damaged"), ("repo", "full path"),
+                             ("https://github.com/a/b.git", "web address"), ("git@github.com:a/b.git", "web address"),
+                             ("/x\0y", "not a valid path"), ("/" + "x" * 5000, "not a valid path"),
+                             ("~nobody-here/x", "not a valid path")):
+            status, answer = post("/api/open", {"path": path})
+            self.assertEqual(status, 409, path[:40])
+            self.assertIn(reason, answer["error"])
+        for body in ({}, {"path": 5}, {"path": None}):
+            self.assertEqual(post("/api/open", body)[0], 400)
+        self.assertEqual((board.git, board.phase, board.busy.locked()), (None, "choose", False))
+
+    @unittest.skipIf(not hasattr(os, "geteuid") or os.geteuid() == 0, "needs a user without full rights")
+    def test_choosing_a_locked_folder(self):
+        locked = self.tmp / "locked"
+        locked.mkdir(mode=0)
+        self.addCleanup(locked.chmod, 0o700)
+        _, _, post = self.chooser()
+        for route in ("/api/open", "/api/folders"):
+            self.assertIn("no permission", post(route, {"path": str(locked)})[1]["error"])
+
+    def test_choosing_near_a_repository_offers_the_right_one(self):
+        (self.repo / "src").mkdir()
+        board, _, post = self.chooser()
+        for path in (self.repo / "src", self.repo / ".git"):
+            answer = post("/api/open", {"path": str(path)})[1]
+            self.assertEqual((answer["opened"], answer["instead"]), (False, [str(self.repo)]))
+        answer = post("/api/open", {"path": str(self.repo.parent)})[1]
+        self.assertFalse(answer["opened"])
+        self.assertIn(str(self.repo), answer["instead"])
+        self.assertIsNone(board.git)
+
+    def test_folder_list(self):
+        for name in ("b-plain", "a-plain", ".hidden", "z-repo/.git"):
+            (self.tmp / "work" / name).mkdir(parents=True)
+        (self.tmp / "work/file").write_text("x")
+        _, port, post = self.chooser()
+        status, found = post("/api/folders", {"path": str(self.tmp / "work")})
+        self.assertEqual([(f["name"], f["repo"]) for f in found["folders"]], [("z-repo", True), ("a-plain", False), ("b-plain", False)])
+        self.assertEqual((found["parent"], post("/api/folders", {"path": "/"})[1]["parent"]), (str(self.tmp), ""))
+        self.assertEqual(self.ask(port, "POST", "/api/folders", {"path": "/"})[0], 403)       # not without the token
+
+    def test_first_suggestion(self):
+        with mock.patch("gitgardener.Path.cwd", return_value=self.repo):
+            self.assertEqual(gg.starting_point(), (str(self.repo), self.repo.parent))
+            with mock.patch("gitgardener.HERE", self.repo):                                   # Git Gardener's own folder
+                self.assertEqual(gg.starting_point(), ("", self.repo.parent))
+        with mock.patch("gitgardener.Path.cwd", return_value=self.tmp):
+            self.assertEqual(gg.starting_point(), ("", self.tmp))
+
+    def test_starting_without_a_command_or_a_repository(self):
+        with mock.patch("gitgardener.serve_dashboard", return_value=0) as serve:
+            self.assertEqual(gg.main([]), 0)
+            self.assertIsNone(serve.call_args.args[0])
+            with contextlib.chdir(self.tmp) if hasattr(contextlib, "chdir") else contextlib.nullcontext():
+                if hasattr(contextlib, "chdir"):
+                    self.assertEqual(gg.main(["dashboard"]), 0)
+                    self.assertIsNone(serve.call_args.args[0])
+            self.assertEqual(gg.main(["dashboard", "-C", str(self.repo)]), 0)
+            self.assertEqual(serve.call_args.args[0].path, str(self.repo))
+            with contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(gg.main(["dashboard", "-C", str(self.tmp)]), 2)
+
     def test_dashboard_reports_a_failed_scan(self):
         self.git("config", "gardener.staleDays", "soon")
         board, _ = self.dashboard()
