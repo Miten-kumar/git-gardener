@@ -118,7 +118,7 @@ dialog { width: min(560px, calc(100vw - 32px)); max-height: calc(100dvh - 48px);
   background: var(--surface); border: 1px solid var(--line); border-radius: 14px; }
 dialog::backdrop { background: rgb(8 16 14 / .5); }
 dialog h2 { margin: 0 0 8px; font-size: 21px; font-weight: 600; } dialog h3 { margin: 20px 0 4px; font-size: 15px; }
-dialog p { margin: 0 0 8px; } dialog ul { margin: 0; padding: 0; list-style: none; }
+dialog p { margin: 0 0 8px; overflow-wrap: anywhere; } dialog ul { margin: 0; padding: 0; list-style: none; }
 dialog li { padding: 6px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 dialog label { display: grid; grid-template-columns: 26px minmax(0, 1fr); } dialog input[type=checkbox], dialog input[type=radio] { width: 17px; height: 17px; margin: 2px 0 0; accent-color: var(--accent); }
 dialog input[type=text], dialog textarea { width: 100%; } dialog textarea { margin-top: 8px; font: 12.5px/1.5 ui-monospace, monospace; white-space: pre; }

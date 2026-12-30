@@ -4,6 +4,8 @@ Checks the health of a Git repository, explains what it finds, and cleans up onl
 
 The goal is a healthy repository, not a small one. A healthy repository gets the answer "No cleanup required", and nothing is touched.
 
+**[Try the live demo](https://git-gardener-bice.vercel.app)**: the real dashboard on a demo repository, in your browser.
+
 ![The same repository before and after a cleanup, as a 3D tree](docs/compare.png)
 
 *A demo repository: 20 branches now on the left, and the projected 14 after cleanup on the right.*
@@ -17,7 +19,7 @@ The goal is a healthy repository, not a small one. A healthy repository gets the
 - **Shows it as a 3D tree** that grows during the scan and compares before with after.
 - **Has no dependencies**: one Python file, and one HTML page drawn with plain WebGL 2.
 
-To try it without installing anything, open the website in [`site/`](site). It runs the real dashboard in your browser on a recorded demo repository, with a short guide from installing to maintaining your tree:
+The live demo is the website in [`site/`](site), with a short guide from installing to maintaining your tree. To run it on your own computer:
 
 ```bash
 python3 -m http.server 8000 --bind 127.0.0.1 -d site    # then open http://127.0.0.1:8000
